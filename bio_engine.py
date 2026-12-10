@@ -9,13 +9,40 @@ import requests
 from Bio import Align, Entrez, SeqIO
 from Bio.SeqUtils.ProtParam import ProteinAnalysis
 
-OPUS_VERSION = "1.1.0"
+OPUS_VERSION = "1.2.0"
 REQUEST_DELAY = 0.35
 
 HEADERS = {
     "User-Agent": f"OPUS-BioWorkbench/{OPUS_VERSION} (Academic Research Tool)",
     "Accept": "application/json",
 }
+
+COMMON_ABBREV_MAP = {
+    "p. aeruginosa": "Pseudomonas aeruginosa",
+    "p aeruginosa": "Pseudomonas aeruginosa",
+    "a. baumannii": "Acinetobacter baumannii",
+    "a baumannii": "Acinetobacter baumannii",
+    "a. baumani": "Acinetobacter baumannii",
+    "a baumani": "Acinetobacter baumannii",
+    "acinetobacter baumani": "Acinetobacter baumannii",
+    "e. coli": "Escherichia coli",
+    "e coli": "Escherichia coli",
+    "k. pneumoniae": "Klebsiella pneumoniae",
+    "k pneumoniae": "Klebsiella pneumoniae",
+    "s. aureus": "Staphylococcus aureus",
+    "s aureus": "Staphylococcus aureus",
+    "m. tuberculosis": "Mycobacterium tuberculosis",
+    "m tuberculosis": "Mycobacterium tuberculosis",
+    "b. subtilis": "Bacillus subtilis",
+    "b subtilis": "Bacillus subtilis",
+    "s. enterica": "Salmonella enterica",
+    "s enterica": "Salmonella enterica",
+    "e. faecium": "Enterococcus faecium",
+    "e. faecalis": "Enterococcus faecalis",
+    "v. cholerae": "Vibrio cholerae",
+    "h. pylori": "Helicobacter pylori",
+}
+
 
 # ------------------------------------------------------------------------------
 # UTILITY HELPERS
@@ -76,14 +103,47 @@ def check_strain_match(ncbi_strain: str, bacdive_strain: str):
     )
 
 
+def resolve_organism_name(raw_query: str, email: str = "opus.research@example.com") -> str:
+    """
+    Normalizes common shorthand/typos (e.g. 'A. Baumani' -> 'Acinetobacter baumannii')
+    and resolves the canonical scientific name via NCBI Taxonomy when possible.
+    """
+    cleaned = re.sub(r"\s+", " ", (raw_query or "").strip())
+    if not cleaned:
+        return ""
+    low = cleaned.lower()
+    if low in COMMON_ABBREV_MAP:
+        return COMMON_ABBREV_MAP[low]
+
+    try:
+        Entrez.email = email or "opus.research@example.com"
+        for term in (f"{cleaned}[Scientific Name]", cleaned):
+            time.sleep(REQUEST_DELAY)
+            h = Entrez.esearch(db="taxonomy", term=term, retmax=1)
+            rec = Entrez.read(h)
+            h.close()
+            if rec.get("IdList"):
+                tax_id = rec["IdList"][0]
+                time.sleep(REQUEST_DELAY)
+                fh = Entrez.efetch(db="taxonomy", id=tax_id, retmode="xml")
+                trec = Entrez.read(fh)
+                fh.close()
+                if trec and trec[0].get("ScientificName"):
+                    return str(trec[0]["ScientificName"])
+    except Exception:
+        pass
+    return cleaned
+
+
 # ------------------------------------------------------------------------------
 # 1. NCBI DATASETS v2 & TAXONOMY ENGINE (WITH GENOME STRAIN PROVENANCE)
 # ------------------------------------------------------------------------------
 def fetch_ncbi_genome_summary(organism: str, email: str = "opus.research@example.com") -> dict:
     Entrez.email = email or "opus.research@example.com"
     retrieved = utc_now_str()
+    query_org = resolve_organism_name(organism, email=email)
     result = {
-        "organism": organism.strip(),
+        "organism": query_org,
         "tax_id": "N/A",
         "accession": "N/A",
         "genome_strain": "Not specified",
@@ -99,13 +159,19 @@ def fetch_ncbi_genome_summary(organism: str, email: str = "opus.research@example
         "error": None,
     }
 
+    if not query_org:
+        result["error"] = "Please enter an organism name."
+        return result
+
     try:
         # Step 1: Resolve NCBI Taxonomy ID & Lineage
-        handle = Entrez.esearch(db="taxonomy", term=f"{organism.strip()}[Scientific Name]", retmax=1)
+        time.sleep(REQUEST_DELAY)
+        handle = Entrez.esearch(db="taxonomy", term=f"{query_org}[Scientific Name]", retmax=1)
         rec = Entrez.read(handle)
         handle.close()
         if not rec.get("IdList"):
-            handle = Entrez.esearch(db="taxonomy", term=organism.strip(), retmax=1)
+            time.sleep(REQUEST_DELAY)
+            handle = Entrez.esearch(db="taxonomy", term=query_org, retmax=1)
             rec = Entrez.read(handle)
             handle.close()
         if not rec.get("IdList"):
@@ -115,11 +181,12 @@ def fetch_ncbi_genome_summary(organism: str, email: str = "opus.research@example
         tax_id = rec["IdList"][0]
         result["tax_id"] = tax_id
 
+        time.sleep(REQUEST_DELAY)
         th = Entrez.efetch(db="taxonomy", id=tax_id, retmode="xml")
         trec = Entrez.read(th)
         th.close()
         if trec:
-            result["organism"] = trec[0].get("ScientificName", organism.strip())
+            result["organism"] = trec[0].get("ScientificName", query_org)
             result["lineage"] = trec[0].get("Lineage", "N/A")
 
         # Step 2: Query NCBI Datasets v2 REST API (Reference first, fallback to top assemblies)
@@ -137,22 +204,26 @@ def fetch_ncbi_genome_summary(organism: str, email: str = "opus.research@example
         if reports:
             top = reports[0]
             acc = top.get("accession", "N/A")
-            asm_info = top.get("assembly_info", {})
-            asm_stats = top.get("assembly_stats", {})
-            org_info = top.get("organism", {})
+            asm_info = top.get("assembly_info", {}) or {}
+            asm_stats = top.get("assembly_stats", {}) or {}
+            org_info = top.get("organism", {}) or {}
             infra = org_info.get("infraspecific_names", {}) or {}
-            gene_counts = (top.get("annotation_info", {}) or {}).get("stats", {}).get("gene_counts", {})
+            gene_counts = (top.get("annotation_info", {}) or {}).get("stats", {}).get("gene_counts", {}) or {}
 
             strain = (
                 infra.get("strain")
                 or infra.get("isolate")
-                or asm_info.get("biosample", {}).get("description", {}).get("organism", {}).get("infraspecific_names", {}).get("strain")
+                or (asm_info.get("biosample", {}) or {})
+                .get("description", {})
+                .get("organism", {})
+                .get("infraspecific_names", {})
+                .get("strain")
                 or "Not specified"
             )
             total_bp = asm_stats.get("total_sequence_length")
             result["accession"] = acc
             result["genome_strain"] = strain
-            result["biosample"] = asm_info.get("biosample", {}).get("accession", "N/A")
+            result["biosample"] = (asm_info.get("biosample", {}) or {}).get("accession", "N/A")
             result["assembly_level"] = asm_info.get("assembly_level", "N/A")
             result["genome_mb"] = round(int(total_bp) / 1e6, 2) if total_bp else None
             result["gc_percent"] = (
@@ -186,7 +257,7 @@ def fetch_ncbi_genome_summary(organism: str, email: str = "opus.research@example
 
 
 # ------------------------------------------------------------------------------
-# 2. BACDIVE API v2 (OPEN ACCESS SINCE FEB 2026 — STRAIN-TAGGED PHENOTYPES)
+# 2. BACDIVE API v2 (OPEN ACCESS — STRAIN-TAGGED PHENOTYPES FOR ANY BACTERIUM)
 # ------------------------------------------------------------------------------
 def _as_list(obj):
     if obj is None:
@@ -196,12 +267,13 @@ def _as_list(obj):
 
 def fetch_bacdive_profile(organism: str) -> dict:
     retrieved = utc_now_str()
+    clean_org = organism.strip()
     out = {
         "found": False,
         "bacdive_id": "N/A",
         "strain_designation": "N/A",
         "is_type_strain": "Unknown",
-        "species_name": organism.strip(),
+        "species_name": clean_org,
         "gram_stain": "Not listed",
         "cell_shape": "Not listed",
         "motility": "Not listed",
@@ -217,7 +289,7 @@ def fetch_bacdive_profile(organism: str) -> dict:
         "retrieved_utc": retrieved,
     }
 
-    parts = [p for p in organism.strip().split() if p]
+    parts = [p for p in clean_org.split() if p]
     if not parts:
         return out
 
@@ -232,7 +304,6 @@ def fetch_bacdive_profile(organism: str) -> dict:
         if not ids:
             return out
 
-        # Fetch up to first 5 records and prefer a curated type strain if present
         batch_ids = ";".join(str(x) for x in ids[:5])
         detail_json = safe_get(f"https://api.bacdive.dsmz.de/v2/fetch/{batch_ids}", expect_json=True)
         results_map = detail_json.get("results", {})
@@ -258,7 +329,7 @@ def fetch_bacdive_profile(organism: str) -> dict:
         out["record_url"] = f"https://bacdive.dsmz.de/strain/{chosen_id}"
 
         tax = chosen_rec.get("Name and taxonomic classification", {}) or {}
-        out["species_name"] = tax.get("species", organism.strip())
+        out["species_name"] = tax.get("species", clean_org)
         out["is_type_strain"] = tax.get("type strain", "Unknown")
         ext_links = chosen_rec.get("External links", {}) or {}
         cc_nums = ext_links.get("culture collection no.", "")
@@ -266,7 +337,6 @@ def fetch_bacdive_profile(organism: str) -> dict:
         label_parts = [p for p in [strain_desig, cc_nums] if p]
         out["strain_designation"] = " / ".join(label_parts) if label_parts else f"BacDive {chosen_id}"
 
-        # Morphology
         morph = chosen_rec.get("Morphology", {}) or {}
         for cm in _as_list(morph.get("cell morphology")):
             if isinstance(cm, dict):
@@ -277,7 +347,6 @@ def fetch_bacdive_profile(organism: str) -> dict:
                 if cm.get("motility") and out["motility"] == "Not listed":
                     out["motility"] = "Motile" if str(cm["motility"]).lower() == "yes" else f"Motility: {cm['motility']}"
 
-        # Physiology & Metabolism
         phys = chosen_rec.get("Physiology and metabolism", {}) or {}
         for ox in _as_list(phys.get("oxygen tolerance")):
             if isinstance(ox, dict) and ox.get("oxygen tolerance"):
@@ -298,7 +367,6 @@ def fetch_bacdive_profile(organism: str) -> dict:
                     substrates.add(str(mu["metabolite"]))
         out["carbon_substrates"] = sorted(substrates)[:25]
 
-        # Culture & Growth Conditions
         cg = chosen_rec.get("Culture and growth conditions", {}) or {}
         media = set()
         for m in _as_list(cg.get("culture medium")):
@@ -323,7 +391,6 @@ def fetch_bacdive_profile(organism: str) -> dict:
                     if ptype == "optimum":
                         break
 
-        # Isolation & Safety
         iso = chosen_rec.get("Isolation, sampling and environmental information", {}) or {}
         sources = set()
         for s in _as_list(iso.get("isolation")):
@@ -344,20 +411,21 @@ def fetch_bacdive_profile(organism: str) -> dict:
 
 
 # ------------------------------------------------------------------------------
-# 3. KEGG REST ENGINE & WAKE-AND-LYSE CROSS-STRAIN KO CONSERVATION
+# 3. UNIVERSAL KEGG REST ENGINE & WAKE-AND-LYSE KO CONSERVATION (ANY ORGANISM)
 # ------------------------------------------------------------------------------
 def fetch_kegg_organism_pathways(organism: str):
     orgs = {}
     pways_df = pd.DataFrame()
     try:
-        query = urllib.parse.quote(organism.strip())
+        clean_org = organism.strip()
+        query = urllib.parse.quote(clean_org)
         text = safe_get(f"https://rest.kegg.jp/find/genome/{query}")
         for line in text.splitlines():
             cols = line.split("\t")
             if len(cols) >= 2:
                 meta = cols[1]
                 code = meta.split(",")[0].split(";")[0].strip()
-                if code and len(code) <= 6 and code.islower():
+                if code and len(code) <= 6 and code.islower() and code.isalpha():
                     orgs[code] = meta
         if orgs:
             first_code = next(iter(orgs.keys()))
@@ -374,75 +442,100 @@ def fetch_kegg_organism_pathways(organism: str):
 
 
 WAKE_TARGETS = [
-    # Verified Pseudomonas aeruginosa PAO1 loci
-    ("Sodium Fumarate", "dctA", "pae:PA1183", "Metabolite Uptake", "C4-dicarboxylate (fumarate/malate) uptake transporter"),
-    ("Sodium Pyruvate", "aceE", "pae:PA5015", "Central Metabolism", "Pyruvate dehydrogenase E1 entry into TCA cycle"),
-    ("L-Alanine", "dadX", "pae:PA5302", "Amino-Acid Catabolism", "Catabolic alanine racemase (L-Ala -> D-Ala)"),
-    ("L-Alanine", "dadA", "pae:PA5304", "Amino-Acid Catabolism", "D-amino acid dehydrogenase (D-Ala -> pyruvate)"),
-    ("D-Mannitol", "mtlK", "pae:PA2341", "Metabolite Uptake", "Mannitol/maltose ABC transporter ATP-binding subunit"),
-    ("D-Mannitol", "mtlD", "pae:PA2342", "Sugar-Alcohol Catabolism", "Mannitol-2-dehydrogenase (mannitol -> fructose)"),
-    ("Ribosome Dormancy", "hpf", "pae:PA4463", "Ribosome Preservation", "Hibernation promoting factor: preserves/stabilizes ribosomes during starvation (NOT a simple wake switch)"),
-    ("Ribosome Dormancy", "rmf", "pae:PA3049", "Ribosome Preservation", "Ribosome modulation factor: auxiliary dormancy factor (variable across P. aeruginosa)"),
-    ("Ribosome Rescue", "hflX", "pae:PA4943", "Ribosome Reactivation", "GTPase HflX: associated with splitting/rescuing hibernating 100S/70S ribosomes"),
+    # Universal KEGG Orthologs (KO) — works across ANY bacterial species in KEGG
+    ("Sodium Fumarate", "dctA", "ko:K11103", "Metabolite Uptake", "C4-dicarboxylate (fumarate/malate) uptake transporter"),
+    ("Sodium Pyruvate", "aceE", "ko:K00163", "Central Metabolism", "Pyruvate dehydrogenase E1 entry into TCA cycle"),
+    ("L-Alanine", "dadX", "ko:K01775", "Amino-Acid Catabolism", "Catabolic alanine racemase (L-Ala -> D-Ala)"),
+    ("L-Alanine", "dadA", "ko:K00285", "Amino-Acid Catabolism", "D-amino acid dehydrogenase (D-Ala -> pyruvate)"),
+    ("D-Mannitol", "mtlK", "ko:K10111", "Metabolite Uptake", "Mannitol/maltose ABC transporter ATP-binding subunit"),
+    ("D-Mannitol", "mtlD", "ko:K00045", "Sugar-Alcohol Catabolism", "Mannitol-2-dehydrogenase (mannitol -> fructose)"),
+    ("Ribosome Dormancy", "hpf", "ko:K05808", "Ribosome Preservation", "Hibernation promoting factor: preserves/stabilizes ribosomes during starvation (NOT a simple wake switch)"),
+    ("Ribosome Dormancy", "rmf", "ko:K03812", "Ribosome Preservation", "Ribosome modulation factor: auxiliary dormancy factor"),
+    ("Ribosome Rescue", "hflX", "ko:K03665", "Ribosome Reactivation", "GTPase HflX: associated with splitting/rescuing hibernating 100S/70S ribosomes"),
 ]
 
 
-def run_wake_and_lyse_conservation():
+def run_wake_and_lyse_conservation(organism: str = "Pseudomonas aeruginosa"):
     """
-    Computes live KEGG Ortholog (KO) presence across complete P. aeruginosa genomes in KEGG.
-    Explicitly distinguishes KO gene presence from experimental substrate utilization.
+    Computes live KEGG Ortholog (KO) presence across complete genomes in KEGG
+    for ANY queried organism. Also captures representative organism-specific KEGG loci
+    for downstream Primer3 and cross-strain alignment.
     """
-    gtxt = safe_get("https://rest.kegg.jp/find/genome/Pseudomonas%20aeruginosa")
-    pa_codes = set()
+    clean_org = organism.strip()
+    if not clean_org:
+        return 0, pd.DataFrame(), {}
+
+    query = urllib.parse.quote(clean_org)
+    try:
+        gtxt = safe_get(f"https://rest.kegg.jp/find/genome/{query}")
+    except Exception:
+        return 0, pd.DataFrame(), {}
+
+    org_codes = []
+    seen = set()
     for line in gtxt.splitlines():
         cols = line.split("\t")
-        if len(cols) >= 2 and "Pseudomonas aeruginosa" in cols[1]:
+        if len(cols) >= 2 and clean_org.lower() in cols[1].lower():
             code = cols[1].split(",")[0].split(";")[0].strip()
-            if code and code.isalpha() and code.islower():
-                pa_codes.add(code)
+            if code and code.isalpha() and code.islower() and code not in seen:
+                seen.add(code)
+                org_codes.append(code)
 
-    total = len(pa_codes)
+    # Fallback: if exact species string had 0 matches, accept all KEGG hits returned for the query
+    if not org_codes:
+        for line in gtxt.splitlines():
+            cols = line.split("\t")
+            if len(cols) >= 2:
+                code = cols[1].split(",")[0].split(";")[0].strip()
+                if code and code.isalpha() and code.islower() and code not in seen:
+                    seen.add(code)
+                    org_codes.append(code)
+
+    org_code_set = set(org_codes)
+    total = len(org_code_set)
     if total == 0:
-        return 0, pd.DataFrame()
-
-    # Batch resolve PAO1 loci -> KEGG KO IDs dynamically
-    locus_str = "+".join(t[2] for t in WAKE_TARGETS)
-    ko_txt = safe_get(f"https://rest.kegg.jp/link/ko/{locus_str}")
-    locus_to_ko = {}
-    for line in ko_txt.splitlines():
-        cols = line.split("\t")
-        if len(cols) >= 2:
-            locus_to_ko[cols[0].strip()] = cols[1].strip()
+        return 0, pd.DataFrame(), {}
 
     rows = []
-    for substrate, gene, locus, cat, role in WAKE_TARGETS:
-        ko_id = locus_to_ko.get(locus, "")
-        present_orgs = set()
-        if ko_id:
-            try:
-                links = safe_get(f"https://rest.kegg.jp/link/genes/{ko_id}")
-                for ln in links.splitlines():
-                    parts = ln.split("\t")
-                    if len(parts) >= 2 and ":" in parts[1]:
-                        org_code = parts[1].split(":")[0]
-                        if org_code in pa_codes:
-                            present_orgs.add(org_code)
-            except Exception:
-                pass
+    gene_loci_map = {}  # gene -> list of organism-specific KEGG loci (e.g. ['abau:...', 'abn:...'])
 
+    for substrate, gene, ko_id, cat, role in WAKE_TARGETS:
+        present_orgs = set()
+        matched_loci = []
+        try:
+            links = safe_get(f"https://rest.kegg.jp/link/genes/{ko_id}")
+            for ln in links.splitlines():
+                parts = ln.split("\t")
+                if len(parts) >= 2 and ":" in parts[1]:
+                    locus = parts[1].strip()
+                    org_code = locus.split(":")[0]
+                    if org_code in org_code_set:
+                        if org_code not in present_orgs:
+                            present_orgs.add(org_code)
+                            matched_loci.append(locus)
+        except Exception:
+            pass
+
+        gene_loci_map[gene] = matched_loci
         n_hit = len(present_orgs)
         pct = round(100.0 * n_hit / total, 1)
-        missing = sorted(pa_codes - present_orgs)
+        missing = sorted(org_code_set - present_orgs)
+        rep_locus = matched_loci[0] if matched_loci else "Not found"
         status = (
             "Core in KEGG set (verify in clinical isolates)"
             if n_hit == total
-            else f"Variable (missing in: {', '.join(missing[:5])})"
+            else (
+                "Absent in KEGG set"
+                if n_hit == 0
+                else f"Variable (missing in: {', '.join(missing[:5])})"
+            )
         )
         rows.append({
+            "Organism": clean_org,
             "Substrate_or_Axis": substrate,
             "Gene": gene,
-            "PAO1_Locus": locus,
-            "KO_ID": ko_id.replace("ko:", "") if ko_id else "Unmapped",
+            "Example_Locus": rep_locus,
+            "KO_ID": ko_id.replace("ko:", ""),
             "Category": cat,
             "Biological_Role": role,
             "Strains": f"{n_hit}/{total}",
@@ -451,13 +544,36 @@ def run_wake_and_lyse_conservation():
             "Evidence_Type": "KEGG KO presence (not phenotypic proof)",
         })
 
-    return total, pd.DataFrame(rows)
+    return total, pd.DataFrame(rows), gene_loci_map
 
 
 def fetch_kegg_ntseq(kegg_locus: str) -> str:
     txt = safe_get(f"https://rest.kegg.jp/get/{kegg_locus.strip()}/ntseq")
     lines = [l.strip() for l in txt.splitlines() if l.strip() and not l.startswith(">")]
     return "".join(lines).upper()
+
+
+def fetch_kegg_ortholog_records(loci_list: list, max_count: int = 3, max_len: int = 4000) -> list:
+    """Fetch nucleotide sequences for up to `max_count` KEGG loci for cross-strain alignment."""
+    records = []
+    for locus in loci_list[:max_count]:
+        try:
+            seq = fetch_kegg_ntseq(locus)
+            if seq:
+                truncated = len(seq) > max_len
+                comp_seq = seq[:max_len] if truncated else seq
+                records.append({
+                    "id": locus,
+                    "description": f"KEGG ortholog {locus}",
+                    "seq": comp_seq,
+                    "full_length": len(seq),
+                    "compared_length": len(comp_seq),
+                    "truncated": truncated,
+                    "db": "kegg",
+                })
+        except Exception:
+            continue
+    return records
 
 
 # ------------------------------------------------------------------------------
@@ -573,7 +689,7 @@ def compute_pairwise_identity_matrix(records: list, mode: str = "global", max_le
 
 
 # ------------------------------------------------------------------------------
-# 5. EVIDENCE-AWARE PHAGE SAFETY & MODULE SCANNER
+# 5. EVIDENCE-AWARE PHAGE SAFETY & MODULE SCANNER (ANY HOST)
 # ------------------------------------------------------------------------------
 SAFETY_KEYWORDS = {
     "integrase_lysogeny": [
@@ -599,15 +715,33 @@ USEFUL_KEYWORDS = {
 
 def search_genbank_phages(host_kw: str, retmax: int = 10, email: str = "opus.research@example.com") -> pd.DataFrame:
     Entrez.email = email or "opus.research@example.com"
-    q = (
-        f'("{host_kw.strip()} phage"[Title] OR "{host_kw.strip()} virus"[Title]) '
-        f'AND "complete genome"[Title] AND 20000:350000[SLEN] NOT "prophage"[Title]'
-    )
-    time.sleep(REQUEST_DELAY)
-    sh = Entrez.esearch(db="nucleotide", term=q, retmax=retmax, sort="date")
-    srec = Entrez.read(sh)
-    sh.close()
-    ids = srec.get("IdList", [])
+    clean_kw = host_kw.strip()
+    if not clean_kw:
+        return pd.DataFrame()
+
+    # Try full query first (e.g., "Acinetobacter baumannii"), then genus fallback ("Acinetobacter")
+    candidates = [clean_kw]
+    genus = clean_kw.split()[0]
+    if genus.lower() != clean_kw.lower():
+        candidates.append(genus)
+
+    ids = []
+    for kw in candidates:
+        q = (
+            f'("{kw} phage"[Title] OR "{kw} virus"[Title] OR "{kw} bacteriophage"[Title]) '
+            f'AND "complete genome"[Title] AND 20000:350000[SLEN] NOT "prophage"[Title]'
+        )
+        try:
+            time.sleep(REQUEST_DELAY)
+            sh = Entrez.esearch(db="nucleotide", term=q, retmax=retmax, sort="date")
+            srec = Entrez.read(sh)
+            sh.close()
+            ids = srec.get("IdList", [])
+            if ids:
+                break
+        except Exception:
+            continue
+
     if not ids:
         return pd.DataFrame()
 
@@ -751,12 +885,12 @@ def scan_phage_genbank(accession: str, email: str = "opus.research@example.com")
 M13_COAT_SCAFFOLDS = {
     "M13 pVIII (Major Coat — ~2,700 copies/virion)": {
         "short_code": "pVIII",
-        "mature_seq": "AEGDDPAKAAFNSLQASATEYIGYAWAMVVVIVGATIGIKLFKKFTSKAS",  # 50 aa
-        "signal_seq": "MKKSLVLKASVAVATLVPMLSFAA",  # 24 aa (72 bp) periplasmic leader
+        "mature_seq": "AEGDDPAKAAFNSLQASATEYIGYAWAMVVVIVGATIGIKLFKKFTSKAS",
+        "signal_seq": "MKKSLVLKASVAVATLVPMLSFAA",
         "max_wt_insert_aa": 8,
         "notes": (
             "Mature pVIII is 50 aa (~2,700 copies/virion). Direct wild-type (type 8) fusion usually tolerates "
-            "<=6–8 aa inserts; larger inserts risk virion assembly failure and require phagemid hybrid display (type 8+8) or pIII."
+            "<=6-8 aa inserts; larger inserts risk virion assembly failure and require phagemid hybrid display (type 8+8) or pIII."
         ),
     },
     "M13 pIII (Minor Coat — ~3–5 copies/virion)": {
@@ -764,10 +898,10 @@ M13_COAT_SCAFFOLDS = {
         "mature_seq": (
             "AETVESCLAKPHTENSFTNVWKDDKTLDRYANYEGCLWNATGVVVCTGDETQCYGTWVPIGLAIPENEGGGSEGGGSEGGGSEGGGTKPPEYGDTPIPGYTYINPLDGTYPPGTEQNPANPNPSLEESQPLNTFMFQNNRFRNRQGALTVYTGTVTQGTDPVKTYYQYTPVSSKAMYDAYWNGKFRDCAFHSGFNEDPFVCEYQGQSSDLPQPPVNAGGGSGGGSGGGSEGGGSEGGGSEGGGSEGGGSGGGSGSGDFDYEKMANANKGAMTENADENALQSDAKGKLDSVATDYGAAIDGFIGDVSGLANGNGATGDFAGSNSQMAQVGDGDNSPLMNNFRQYLPSLPQSVECRPFVFSAGKPYEFSIDCDKINLFRGVFAFLLYVATFMYVFSTFANILRNKES"
         ),
-        "signal_seq": "MKKLLFAIPLVVPFYSHS",  # 18 aa (54 bp)
+        "signal_seq": "MKKLLFAIPLVVPFYSHS",
         "max_wt_insert_aa": 100,
         "notes": (
-            "Minor coat protein (~3–5 copies at virion tip). Tolerates large peptides and antibody fragments cleanly "
+            "Minor coat protein (~3-5 copies at virion tip). Tolerates large peptides and antibody fragments cleanly "
             "without steric capsid crowding, though copy number per virion is lower than pVIII."
         ),
     },
@@ -830,7 +964,6 @@ def engineer_cancer_phage_fusion(
     mature_coat = sc["mature_seq"]
     signal_seq = sc["signal_seq"] if include_signal else ""
 
-    # Mature displayed protein (after periplasmic signal cleavage)
     mature_fusion = pep_clean + lnk_clean + mature_coat
     full_precursor = signal_seq + mature_fusion
 
@@ -838,7 +971,6 @@ def engineer_cancer_phage_fusion(
     instab = round(pa.instability_index(), 2)
     stab_label = "Computationally Stable (<40)" if instab < 40 else "Computationally Unstable (>=40)"
 
-    # Exact E. coli codon-optimized DNA accounting
     dna_signal = "".join(ECOLI_CODONS.get(aa, "NNN") for aa in signal_seq)
     dna_mature = "".join(ECOLI_CODONS.get(aa, "NNN") for aa in mature_fusion)
     stop_codon = "TAA"
@@ -846,7 +978,6 @@ def engineer_cancer_phage_fusion(
 
     found_sites = [name for name, site in RESTRICTION_SITES.items() if site in full_dna]
 
-    # Steric display feasibility assessment
     insert_aa = len(pep_clean) + len(lnk_clean)
     if sc["short_code"] == "pVIII":
         if insert_aa > sc["max_wt_insert_aa"]:
@@ -865,7 +996,7 @@ def engineer_cancer_phage_fusion(
     else:
         disp_risk = "COMPATIBLE SCAFFOLD (Low-Copy pIII)"
         disp_msg = (
-            f"Insert + linker is {insert_aa} aa on pIII (~3–5 copies/virion). "
+            f"Insert + linker is {insert_aa} aa on pIII (~3-5 copies/virion). "
             "pIII tolerates large inserts well; verify infectivity and folding experimentally."
         )
 
@@ -914,7 +1045,7 @@ def engineer_cancer_phage_fusion(
 
 
 # ------------------------------------------------------------------------------
-# 7. PRIMER3 GC-OPTIMIZED PCR DESIGNER
+# 7. PRIMER3 GC-OPTIMIZED PCR DESIGNER (VERSION-SAFE)
 # ------------------------------------------------------------------------------
 def design_pcr_primers(
     seq_id: str,
@@ -942,7 +1073,11 @@ def design_pcr_primers(
         "PRIMER_NUM_RETURN": int(num_return),
     }
 
-    design_fn = getattr(primer3.bindings, "design_primers", primer3.bindings.designPrimers)
+    design_fn = (
+        getattr(primer3, "design_primers", None)
+        or getattr(primer3.bindings, "design_primers", None)
+        or primer3.bindings.designPrimers
+    )
     res = design_fn(seq_args, global_args)
     n_found = res.get("PRIMER_PAIR_NUM_RETURNED", 0)
     if n_found == 0:
