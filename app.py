@@ -1,4 +1,5 @@
 import datetime
+import re
 import pandas as pd
 import plotly.express as px
 import plotly.graph_objects as go
@@ -16,261 +17,218 @@ st.set_page_config(
 
 
 # ------------------------------------------------------------------------------
-# INLINE SVG BUILDERS FOR CONSECUTIVE 4-SCENE MOLECULAR BACKGROUND
+# UNIFIED 60FPS BACKGROUND: METABOLIC NETWORK + RIBOSOME RESCUE + SEQUENCE SCAN
 # ------------------------------------------------------------------------------
-def _svg_dna_helix() -> str:
-    rungs = [
-        (0, 52.0, 188.0, True),
-        (24, 61.5, 178.5, False),
-        (48, 86.0, 154.0, True),
-        (72, 120.0, 120.0, False),
-        (96, 154.0, 86.0, True),
-        (120, 178.5, 61.5, True),
-        (144, 188.0, 52.0, False),
-        (168, 178.5, 61.5, True),
-        (192, 154.0, 86.0, False),
-        (216, 120.0, 120.0, True),
-        (240, 86.0, 154.0, True),
-        (264, 61.5, 178.5, False),
-    ]
-    unit = []
-    for idx, (y, x1, x2, is_gc) in enumerate(rungs):
-        xm = (x1 + x2) / 2.0
-        cls = "hb-pulse-a" if idx % 2 == 0 else "hb-pulse-b"
-        if abs(x2 - x1) > 14:
-            unit.append(
-                f'<line x1="{x1}" y1="{y}" x2="{xm - 6}" y2="{y}" stroke="#2563eb" stroke-opacity="0.55" stroke-width="2.6" stroke-linecap="round" />'
-                f'<line x1="{xm + 6}" y1="{y}" x2="{x2}" y2="{y}" stroke="#0284c7" stroke-opacity="0.55" stroke-width="2.6" stroke-linecap="round" />'
-                f'<line x1="{xm - 7}" y1="{y - 2.2}" x2="{xm + 7}" y2="{y - 2.2}" stroke="#0ea5e9" stroke-width="1.6" stroke-dasharray="3 2" class="{cls}" />'
-                f'<line x1="{xm - 7}" y1="{y + 2.2}" x2="{xm + 7}" y2="{y + 2.2}" stroke="#0ea5e9" stroke-width="1.6" stroke-dasharray="3 2" class="{cls}" />'
-            )
-            if is_gc:
-                unit.append(
-                    f'<line x1="{xm - 7}" y1="{y}" x2="{xm + 7}" y2="{y}" stroke="#1d4ed8" stroke-width="1.6" stroke-dasharray="3 2" class="{cls}" />'
-                )
-        unit.append(
-            f'<circle cx="{x1}" cy="{y}" r="4.5" fill="#1e3a8a" fill-opacity="0.82" />'
-            f'<circle cx="{x2}" cy="{y}" r="4.5" fill="#0284c7" fill-opacity="0.82" />'
-        )
-
-    unit.append(
-        '<path d="M 188,0 C 188,54 52,90 52,144 C 52,198 188,234 188,288" fill="none" stroke="#93c5fd" stroke-opacity="0.52" stroke-width="10" stroke-linecap="round" />'
-        '<path d="M 52,0 C 52,54 188,90 188,144 C 188,198 52,234 52,288" fill="none" stroke="url(#dnaGrad)" stroke-width="12.5" stroke-linecap="round" />'
-        '<path d="M 52,0 C 52,54 188,90 188,144 C 188,198 52,234 52,288" fill="none" stroke="#ffffff" stroke-opacity="0.6" stroke-width="2.4" stroke-linecap="round" />'
-    )
-    unit_str = "".join(unit)
-    repeats = "".join(f'<g transform="translate(0, {k * 288})">{unit_str}</g>' for k in range(7))
-    return f"""
-    <svg viewBox="0 0 240 2016" xmlns="http://www.w3.org/2000/svg" preserveAspectRatio="xMidYMin slice">
-      <defs>
-        <linearGradient id="dnaGrad" x1="0%" y1="0%" x2="100%" y2="0%">
-          <stop offset="0%" stop-color="#1e3a8a" stop-opacity="0.82" />
-          <stop offset="50%" stop-color="#38bdf8" stop-opacity="0.72" />
-          <stop offset="100%" stop-color="#1d4ed8" stop-opacity="0.85" />
-        </linearGradient>
-      </defs>
-      {repeats}
-    </svg>
-    """
+def _minify_html(raw: str) -> str:
+    """Collapse newlines and extra whitespace so Streamlit Markdown never breaks inline SVG."""
+    return re.sub(r"\s+", " ", raw).strip()
 
 
-def _svg_phage_docking() -> str:
-    return """
-    <svg viewBox="0 0 1440 820" xmlns="http://www.w3.org/2000/svg" preserveAspectRatio="xMidYMid slice">
-      <!-- Bacterial Outer Membrane -->
-      <path d="M 140,740 Q 760,575 1380,740" fill="none" stroke="#1d4ed8" stroke-opacity="0.45" stroke-width="5" />
-      <path d="M 140,756 Q 760,591 1380,756" fill="none" stroke="#0284c7" stroke-opacity="0.35" stroke-width="2.5" stroke-dasharray="8 7" />
-
-      <!-- Host Surface Receptors -->
-      <g stroke="#1e40af" stroke-opacity="0.55" stroke-width="2.4" fill="none">
-        <path d="M 460,682 L 460,664 M 460,664 L 451,655 M 460,664 L 469,655" />
-        <path d="M 760,656 L 760,636 M 760,636 L 750,626 M 760,636 L 770,626" />
-        <path d="M 1060,682 L 1060,664 M 1060,664 L 1051,655 M 1060,664 L 1069,655" />
-      </g>
-
-      <!-- Phage 1 (Left) -->
-      <g class="phage-virion-a">
-        <polygon points="460,460 492,478 492,516 460,534 428,516 428,478" fill="#dbeafe" fill-opacity="0.7" stroke="#1d4ed8" stroke-width="2.5" />
-        <line x1="460" y1="460" x2="460" y2="534" stroke="#3b82f6" stroke-opacity="0.4" stroke-width="1.2" />
-        <line x1="428" y1="478" x2="492" y2="516" stroke="#3b82f6" stroke-opacity="0.4" stroke-width="1.2" />
-        <line x1="492" y1="478" x2="428" y2="516" stroke="#3b82f6" stroke-opacity="0.4" stroke-width="1.2" />
-        <line x1="460" y1="534" x2="460" y2="612" stroke="#1e3a8a" stroke-width="7" />
-        <g stroke="#2563eb" stroke-width="2" fill="none">
-          <polyline points="460,612 432,630 416,660" />
-          <polyline points="460,612 442,632 434,660" />
-          <polyline points="460,612 478,632 486,660" />
-          <polyline points="460,612 488,630 504,660" />
-        </g>
-      </g>
-      <path d="M 460,682 Q 470,715 452,745 Q 468,775 458,805" fill="none" stroke="#0284c7" stroke-width="3" stroke-dasharray="140" class="phage-dna-stream" />
-      <circle cx="460" cy="690" r="16" fill="none" stroke="#2563eb" stroke-width="2" class="lytic-ripple-a" />
-
-      <!-- Phage 2 (Center Hero) -->
-      <g class="phage-virion-b">
-        <polygon points="760,410 798,432 798,476 760,498 722,476 722,432" fill="#dbeafe" fill-opacity="0.75" stroke="#1e3a8a" stroke-width="2.8" />
-        <line x1="760" y1="410" x2="760" y2="498" stroke="#3b82f6" stroke-opacity="0.45" stroke-width="1.3" />
-        <line x1="722" y1="432" x2="798" y2="476" stroke="#3b82f6" stroke-opacity="0.45" stroke-width="1.3" />
-        <line x1="798" y1="432" x2="722" y2="476" stroke="#3b82f6" stroke-opacity="0.45" stroke-width="1.3" />
-        <line x1="760" y1="498" x2="760" y2="586" stroke="#1e3a8a" stroke-width="8.5" />
-        <g stroke="#1d4ed8" stroke-width="2.2" fill="none">
-          <polyline points="760,586 726,606 708,636" />
-          <polyline points="760,586 740,608 730,636" />
-          <polyline points="760,586 780,608 790,636" />
-          <polyline points="760,586 794,606 812,636" />
-        </g>
-      </g>
-      <path d="M 760,656 Q 774,692 750,726 Q 770,760 756,798" fill="none" stroke="#0284c7" stroke-width="3.4" stroke-dasharray="160" class="phage-dna-stream" />
-      <circle cx="760" cy="665" r="18" fill="none" stroke="#1d4ed8" stroke-width="2.4" class="lytic-ripple-b" />
-
-      <!-- Phage 3 (Right) -->
-      <g class="phage-virion-a">
-        <polygon points="1060,460 1092,478 1092,516 1060,534 1028,516 1028,478" fill="#dbeafe" fill-opacity="0.7" stroke="#1d4ed8" stroke-width="2.5" />
-        <line x1="1060" y1="534" x2="1060" y2="612" stroke="#1e3a8a" stroke-width="7" />
-        <g stroke="#2563eb" stroke-width="2" fill="none">
-          <polyline points="1060,612 1032,630 1016,660" />
-          <polyline points="1060,612 1042,632 1034,660" />
-          <polyline points="1060,612 1078,632 1086,660" />
-          <polyline points="1060,612 1088,630 1104,660" />
-        </g>
-      </g>
-      <path d="M 1060,682 Q 1070,715 1052,745 Q 1068,775 1058,805" fill="none" stroke="#0284c7" stroke-width="3" stroke-dasharray="140" class="phage-dna-stream" />
-      <circle cx="1060" cy="690" r="16" fill="none" stroke="#2563eb" stroke-width="2" class="lytic-ripple-a" />
-    </svg>
-    """
-
-
-def _svg_metabolic_network() -> str:
-    return """
-    <svg viewBox="0 0 1440 820" xmlns="http://www.w3.org/2000/svg" preserveAspectRatio="xMidYMid slice">
-      <!-- Pathway Edges -->
-      <g stroke="#3b82f6" stroke-opacity="0.36" stroke-width="2" fill="none">
-        <line x1="340" y1="210" x2="540" y2="175" />
-        <line x1="540" y1="175" x2="820" y2="290" />
-        <line x1="320" y1="390" x2="550" y2="355" />
-        <line x1="550" y1="355" x2="820" y2="290" />
-        <line x1="360" y1="575" x2="585" y2="530" />
-        <line x1="585" y1="530" x2="550" y2="355" />
-        <line x1="585" y1="530" x2="820" y2="290" />
-        <line x1="820" y1="290" x2="1030" y2="430" />
-        <line x1="860" y1="600" x2="1030" y2="430" />
-        <line x1="1030" y1="430" x2="1220" y2="270" />
-        <line x1="820" y1="290" x2="1220" y2="270" />
-      </g>
-
-      <!-- Animated Metabolic Flux Pulses -->
-      <g stroke="#0284c7" stroke-opacity="0.82" stroke-width="3.2" stroke-linecap="round" stroke-dasharray="18 190" fill="none" class="metabolic-flux">
-        <line x1="340" y1="210" x2="540" y2="175" />
-        <line x1="540" y1="175" x2="820" y2="290" />
-        <line x1="320" y1="390" x2="550" y2="355" />
-        <line x1="550" y1="355" x2="820" y2="290" />
-        <line x1="360" y1="575" x2="585" y2="530" />
-        <line x1="585" y1="530" x2="820" y2="290" />
-        <line x1="820" y1="290" x2="1030" y2="430" />
-        <line x1="1030" y1="430" x2="1220" y2="270" />
-      </g>
-
-      <!-- Pathway Nodes & Awakening Rings -->
-      <g font-family="JetBrains Mono, monospace" font-size="12" font-weight="600" fill="#1e3a8a" fill-opacity="0.72">
-        <circle cx="340" cy="210" r="18" fill="none" stroke="#2563eb" stroke-width="1.5" class="node-ring-a" />
-        <circle cx="340" cy="210" r="8" fill="#ffffff" stroke="#1d4ed8" stroke-width="2.5" />
-        <text x="354" y="214">FUMARATE</text>
-
-        <circle cx="540" cy="175" r="7.5" fill="#ffffff" stroke="#0284c7" stroke-width="2.5" />
-        <text x="554" y="179">dctA</text>
-
-        <circle cx="320" cy="390" r="18" fill="none" stroke="#2563eb" stroke-width="1.5" class="node-ring-b" />
-        <circle cx="320" cy="390" r="8" fill="#ffffff" stroke="#1d4ed8" stroke-width="2.5" />
-        <text x="334" y="394">PYRUVATE</text>
-
-        <circle cx="550" cy="355" r="7.5" fill="#ffffff" stroke="#0284c7" stroke-width="2.5" />
-        <text x="564" y="359">aceE</text>
-
-        <circle cx="360" cy="575" r="18" fill="none" stroke="#2563eb" stroke-width="1.5" class="node-ring-a" />
-        <circle cx="360" cy="575" r="8" fill="#ffffff" stroke="#1d4ed8" stroke-width="2.5" />
-        <text x="374" y="579">L-ALANINE</text>
-
-        <circle cx="585" cy="530" r="7.5" fill="#ffffff" stroke="#0284c7" stroke-width="2.5" />
-        <text x="599" y="534">dadX / dadA</text>
-
-        <circle cx="820" cy="290" r="22" fill="none" stroke="#1d4ed8" stroke-width="1.8" class="node-ring-b" />
-        <circle cx="820" cy="290" r="10" fill="#dbeafe" stroke="#1e3a8a" stroke-width="2.8" />
-        <text x="836" y="294">TCA FLUX</text>
-
-        <circle cx="860" cy="600" r="8" fill="#ffffff" stroke="#64748b" stroke-width="2.5" />
-        <text x="874" y="604">hpf (100S)</text>
-
-        <circle cx="1030" cy="430" r="22" fill="none" stroke="#0284c7" stroke-width="1.8" class="node-ring-a" />
-        <circle cx="1030" cy="430" r="9.5" fill="#dbeafe" stroke="#1d4ed8" stroke-width="2.8" />
-        <text x="1046" y="434">hflX RESCUE</text>
-
-        <circle cx="1220" cy="270" r="24" fill="none" stroke="#1d4ed8" stroke-width="2" class="node-ring-b" />
-        <circle cx="1220" cy="270" r="10.5" fill="#bfdbfe" stroke="#1e3a8a" stroke-width="3" />
-        <text x="1236" y="274">70S ACTIVE</text>
-      </g>
-    </svg>
-    """
-
-
-def _svg_sequence_alignment() -> str:
-    tracks = [
+def _build_unified_scene_svg() -> str:
+    seq_tracks = [
         "ATGCGCTACCCGATTCCCGAGCTGACCGTACGTTGGCAATCGATGCTAGCCGATTCGGAACCTGATCGTACGATGCGCTACCCGATTCCCGAGCTGACCGTACGTTGGCAATCGATGCTAGCCGATTCGGAACCTGATCGTACG",
         "ATGCGCTACCCGATTCCGGAGCTGACCGTACGTTGGCAATCAATGCTAGCCGATTCGGAACCTGATCGTACGATGCGCTACCCGATTCCGGAGCTGACCGTACGTTGGCAATCAATGCTAGCCGATTCGGAACCTGATCGTACG",
         "ATGCGCTACCCGAATCCCGAGCTGACCGTACGTTGGCGATCGATGCTAGCCGATTCGGAACCTGATCGTACGATGCGCTACCCGAATCCCGAGCTGACCGTACGTTGGCGATCGATGCTAGCCGATTCGGAACCTGATCGTACG",
         "ATGCGCTACCCGATTCCCGAGCTGACCGTACGATGGCAATCGATGCTAGCCGGTTCGGAACCTGATCGTACGATGCGCTACCCGATTCCCGAGCTGACCGTACGATGGCAATCGATGCTAGCCGGTTCGGAACCTGATCGTACG",
-        "ATGCGCTACCCGATTCCCGAGCTGACCGTACGTTGGCAATCGATGCTAGCCGATTCGGAACCTGATCATACGATGCGCTACCCGATTCCCGAGCTGACCGTACGTTGGCAATCGATGCTAGCCGATTCGGAACCTGATCATACG",
     ]
-    rows_svg = []
-    for idx, seq in enumerate(tracks):
-        y = 265 + idx * 42
-        rows_svg.append(
-            f'<text x="220" y="{y}" font-family="JetBrains Mono, monospace" font-size="15" font-weight="600" '
-            f'letter-spacing="4" fill="#1d4ed8" fill-opacity="{0.52 if idx == 0 else 0.36}" class="seq-scroll-{idx % 2}">{seq}</text>'
+    seq_svg_parts = []
+    for idx, seq in enumerate(seq_tracks):
+        y = 638 + idx * 32
+        op = "0.62" if idx == 0 else "0.42"
+        cls = "seq-drift-a" if idx % 2 == 0 else "seq-drift-b"
+        seq_svg_parts.append(
+            f'<text x="275" y="{y}" font-family="JetBrains Mono, monospace" font-size="13.5" '
+            f'font-weight="600" letter-spacing="3.5" fill="#1d4ed8" fill-opacity="{op}" class="{cls}">{seq}</text>'
         )
+    seq_svg = "".join(seq_svg_parts)
 
-    return f"""
-    <svg viewBox="0 0 1440 820" xmlns="http://www.w3.org/2000/svg" preserveAspectRatio="xMidYMid slice">
-      <!-- Conserved Window Scanner Frame -->
-      <g class="primer-scanner">
-        <rect x="440" y="232" width="190" height="225" rx="8" fill="#dbeafe" fill-opacity="0.45" stroke="#1d4ed8" stroke-opacity="0.65" stroke-width="2" />
-        <line x1="440" y1="224" x2="630" y2="224" stroke="#0284c7" stroke-width="3" />
-        <text x="450" y="216" font-family="JetBrains Mono, monospace" font-size="11" font-weight="700" fill="#1e3a8a">CONSERVED MOTIF WINDOW</text>
+    raw_svg = f"""
+    <svg viewBox="0 0 1440 820" xmlns="http://www.w3.org/2000/svg" preserveAspectRatio="xMidYMid slice" width="100%" height="100%">
+      <defs>
+        <linearGradient id="ribo50Grad" x1="0%" y1="0%" x2="100%" y2="100%">
+          <stop offset="0%" stop-color="#dbeafe" stop-opacity="0.88" />
+          <stop offset="100%" stop-color="#93c5fd" stop-opacity="0.68" />
+        </linearGradient>
+        <linearGradient id="ribo30Grad" x1="0%" y1="0%" x2="100%" y2="100%">
+          <stop offset="0%" stop-color="#e0f2fe" stop-opacity="0.88" />
+          <stop offset="100%" stop-color="#7dd3fc" stop-opacity="0.65" />
+        </linearGradient>
+        <linearGradient id="scanFill" x1="0%" y1="0%" x2="0%" y2="100%">
+          <stop offset="0%" stop-color="#3b82f6" stop-opacity="0.22" />
+          <stop offset="100%" stop-color="#0ea5e9" stop-opacity="0.10" />
+        </linearGradient>
+      </defs>
+
+      <!-- ================================================================== -->
+      <!-- ZONE 1: WAKE-AND-LYSE METABOLIC NETWORK (LEFT / UPPER-CENTER)      -->
+      <!-- ================================================================== -->
+      <g stroke="#3b82f6" stroke-opacity="0.34" stroke-width="2" fill="none">
+        <line x1="330" y1="168" x2="495" y2="148" />
+        <line x1="495" y1="148" x2="675" y2="258" />
+        <line x1="315" y1="300" x2="495" y2="282" />
+        <line x1="495" y1="282" x2="675" y2="258" />
+        <line x1="330" y1="432" x2="505" y2="404" />
+        <line x1="505" y1="404" x2="495" y2="282" />
+        <line x1="505" y1="404" x2="675" y2="258" />
+        <line x1="410" y1="518" x2="580" y2="482" />
+        <line x1="580" y1="482" x2="675" y2="258" />
+        <!-- Bridge from TCA Flux into Ribosome Awakening Axis -->
+        <path d="M 675,258 C 755,258 800,268 875,268" stroke-dasharray="5 5" stroke-opacity="0.48" />
+        <path d="M 675,258 C 770,320 840,390 950,400" stroke-dasharray="5 5" stroke-opacity="0.42" />
       </g>
 
-      {''.join(rows_svg)}
+      <!-- Flowing Metabolite Flux Packets -->
+      <g stroke="#0284c7" stroke-opacity="0.88" stroke-width="3.2" stroke-linecap="round" stroke-dasharray="18 190" fill="none" class="meta-flux-fast">
+        <line x1="330" y1="168" x2="495" y2="148" />
+        <line x1="495" y1="148" x2="675" y2="258" />
+        <line x1="315" y1="300" x2="495" y2="282" />
+        <line x1="495" y1="282" x2="675" y2="258" />
+        <line x1="330" y1="432" x2="505" y2="404" />
+        <line x1="505" y1="404" x2="675" y2="258" />
+        <line x1="410" y1="518" x2="580" y2="482" />
+        <line x1="580" y1="482" x2="675" y2="258" />
+      </g>
+      <g stroke="#1d4ed8" stroke-opacity="0.82" stroke-width="2.8" stroke-linecap="round" stroke-dasharray="16 210" fill="none" class="meta-flux-slow">
+        <path d="M 675,258 C 755,258 800,268 875,268" />
+        <path d="M 675,258 C 770,320 840,390 950,400" />
+      </g>
 
-      <!-- Phylogenetic / Similarity Cladogram Lines -->
-      <g stroke="#2563eb" stroke-opacity="0.38" stroke-width="2" fill="none">
-        <polyline points="340,515 480,515 480,565 720,565" />
-        <polyline points="480,515 480,485 660,485" />
-        <polyline points="720,565 720,610 960,610" />
-        <circle cx="480" cy="515" r="4.5" fill="#1d4ed8" />
-        <circle cx="720" cy="565" r="4.5" fill="#0284c7" />
-        <circle cx="960" cy="610" r="4.5" fill="#1e3a8a" />
+      <!-- Metabolic Pathway Nodes -->
+      <g font-family="JetBrains Mono, monospace" font-size="11" font-weight="600" fill="#1e3a8a" fill-opacity="0.78">
+        <circle cx="330" cy="168" r="14" fill="none" stroke="#2563eb" stroke-width="1.4" class="wake-ring-a" />
+        <circle cx="330" cy="168" r="7" fill="#ffffff" stroke="#1d4ed8" stroke-width="2.4" />
+        <text x="344" y="172">FUMARATE</text>
+
+        <circle cx="495" cy="148" r="6.5" fill="#ffffff" stroke="#0284c7" stroke-width="2.2" />
+        <text x="508" y="152">dctA</text>
+
+        <circle cx="315" cy="300" r="14" fill="none" stroke="#2563eb" stroke-width="1.4" class="wake-ring-b" />
+        <circle cx="315" cy="300" r="7" fill="#ffffff" stroke="#1d4ed8" stroke-width="2.4" />
+        <text x="329" y="304">PYRUVATE</text>
+
+        <circle cx="495" cy="282" r="6.5" fill="#ffffff" stroke="#0284c7" stroke-width="2.2" />
+        <text x="508" y="286">aceE</text>
+
+        <circle cx="330" cy="432" r="14" fill="none" stroke="#2563eb" stroke-width="1.4" class="wake-ring-a" />
+        <circle cx="330" cy="432" r="7" fill="#ffffff" stroke="#1d4ed8" stroke-width="2.4" />
+        <text x="344" y="436">L-ALANINE</text>
+
+        <circle cx="505" cy="404" r="6.5" fill="#ffffff" stroke="#0284c7" stroke-width="2.2" />
+        <text x="518" y="408">dadX/A</text>
+
+        <circle cx="410" cy="518" r="6.5" fill="#ffffff" stroke="#3b82f6" stroke-width="2.2" />
+        <text x="423" y="522">D-MANNITOL</text>
+
+        <circle cx="580" cy="482" r="6.5" fill="#ffffff" stroke="#0284c7" stroke-width="2.2" />
+        <text x="593" y="486">mtlK/D</text>
+
+        <!-- Central TCA Hub -->
+        <circle cx="675" cy="258" r="20" fill="none" stroke="#1d4ed8" stroke-width="1.8" class="wake-ring-b" />
+        <circle cx="675" cy="258" r="10.5" fill="#dbeafe" stroke="#1e3a8a" stroke-width="2.8" />
+        <text x="692" y="252">TCA FLUX</text>
+        <text x="692" y="266" font-size="9.5" fill="#0284c7">PMF + ATP</text>
+      </g>
+
+      <!-- ================================================================== -->
+      <!-- ZONE 2: RIBOSOME HIBERNATION (100S/hpf) & hflX -> 70S TRANSLATION  -->
+      <!-- ================================================================== -->
+      <g>
+        <!-- Top-Right: Hibernating 100S Ribosome Dimer (preserved by HPF, split by HflX) -->
+        <g class="dimer-left">
+          <ellipse cx="965" cy="205" rx="34" ry="26" fill="url(#ribo50Grad)" stroke="#1e40af" stroke-width="2.2" />
+          <ellipse cx="965" cy="236" rx="26" ry="15" fill="url(#ribo30Grad)" stroke="#0284c7" stroke-width="2" />
+        </g>
+        <g class="dimer-right">
+          <ellipse cx="1055" cy="205" rx="34" ry="26" fill="url(#ribo50Grad)" stroke="#1e40af" stroke-width="2.2" />
+          <ellipse cx="1055" cy="236" rx="26" ry="15" fill="url(#ribo30Grad)" stroke="#0284c7" stroke-width="2" />
+        </g>
+        <!-- HPF preservation bridge + HflX GTPase rescue pulse -->
+        <rect x="996" y="226" width="28" height="16" rx="5" fill="#eff6ff" stroke="#1d4ed8" stroke-width="1.6" />
+        <circle cx="1010" cy="234" r="16" fill="none" stroke="#0284c7" stroke-width="2" class="hflx-pulse" />
+        <text x="1010" y="237" text-anchor="middle" font-family="JetBrains Mono, monospace" font-size="9" font-weight="700" fill="#1e3a8a">hpf</text>
+        <text x="1010" y="164" text-anchor="middle" font-family="JetBrains Mono, monospace" font-size="11" font-weight="600" fill="#1e3a8a" fill-opacity="0.78">100S DORMANT DIMER</text>
+
+        <!-- HflX Splitting Node & Transition Arrow -->
+        <circle cx="890" cy="268" r="15" fill="none" stroke="#0284c7" stroke-width="1.6" class="wake-ring-a" />
+        <circle cx="890" cy="268" r="8.5" fill="#e0f2fe" stroke="#0284c7" stroke-width="2.4" />
+        <text x="890" y="294" text-anchor="middle" font-family="JetBrains Mono, monospace" font-size="10.5" font-weight="700" fill="#0369a1">hflX GTPase</text>
+
+        <path d="M 1010,262 C 1010,305 1065,320 1125,342" fill="none" stroke="#1d4ed8" stroke-opacity="0.55" stroke-width="2.2" stroke-dasharray="6 5" class="meta-flux-fast" />
+
+        <!-- Center-Right: Active Translating 70S Ribosome (50S + 30S + mRNA + Nascent Peptide) -->
+        <g transform="translate(1155, 410)">
+          <!-- Sliding mRNA template strand -->
+          <line x1="-175" y1="28" x2="185" y2="28" stroke="#1d4ed8" stroke-opacity="0.55" stroke-width="3" stroke-dasharray="10 6" class="mrna-slide" />
+          <text x="-172" y="18" font-family="JetBrains Mono, monospace" font-size="10" font-weight="700" fill="#1d4ed8" fill-opacity="0.72">5&apos; mRNA</text>
+          <text x="148" y="18" font-family="JetBrains Mono, monospace" font-size="10" font-weight="700" fill="#1d4ed8" fill-opacity="0.72">3&apos;</text>
+
+          <!-- Emerging Nascent Polypeptide Chain from 50S exit tunnel -->
+          <g class="peptide-wave">
+            <path d="M 0,-56 C -16,-78 18,-96 4,-118 C -10,-138 14,-154 2,-172" fill="none" stroke="#0284c7" stroke-width="2.4" stroke-opacity="0.75" />
+            <circle cx="-4" cy="-76" r="5" fill="#38bdf8" stroke="#1e3a8a" stroke-width="1.5" />
+            <circle cx="9" cy="-98" r="5" fill="#60a5fa" stroke="#1e3a8a" stroke-width="1.5" />
+            <circle cx="3" cy="-120" r="5" fill="#38bdf8" stroke="#1e3a8a" stroke-width="1.5" />
+            <circle cx="-4" cy="-142" r="5" fill="#60a5fa" stroke="#1e3a8a" stroke-width="1.5" />
+            <circle cx="4" cy="-164" r="5" fill="#2563eb" stroke="#1e3a8a" stroke-width="1.5" />
+          </g>
+
+          <!-- 50S Large Subunit -->
+          <g class="ribo-50s">
+            <path d="M -68,14 C -74,-42 -36,-66 0,-66 C 38,-66 74,-40 68,14 C 52,24 -52,24 -68,14 Z" fill="url(#ribo50Grad)" stroke="#1e3a8a" stroke-width="2.6" />
+            <text x="0" y="-14" text-anchor="middle" font-family="Chakra Petch, sans-serif" font-size="15" font-weight="700" fill="#1e3a8a" fill-opacity="0.82">50S</text>
+          </g>
+
+          <!-- 30S Small Subunit -->
+          <g class="ribo-30s">
+            <path d="M -54,32 C -58,64 -26,74 0,74 C 28,74 58,64 54,32 C 34,26 -34,26 -54,32 Z" fill="url(#ribo30Grad)" stroke="#0284c7" stroke-width="2.4" />
+            <text x="0" y="56" text-anchor="middle" font-family="Chakra Petch, sans-serif" font-size="13" font-weight="700" fill="#0369a1" fill-opacity="0.85">30S</text>
+          </g>
+
+          <text x="0" y="98" text-anchor="middle" font-family="JetBrains Mono, monospace" font-size="11" font-weight="700" fill="#1e3a8a" fill-opacity="0.8">ACTIVE 70S TRANSLATION</text>
+        </g>
+      </g>
+
+      <!-- ================================================================== -->
+      <!-- ZONE 3: LIVE SEQUENCE ALIGNMENT & CONSERVED MOTIF SCANNER (BOTTOM) -->
+      <!-- ================================================================== -->
+      <g>
+        <line x1="270" y1="606" x2="1395" y2="606" stroke="#94a3b8" stroke-opacity="0.45" stroke-width="1.2" />
+        <line x1="270" y1="752" x2="1395" y2="752" stroke="#94a3b8" stroke-opacity="0.45" stroke-width="1.2" />
+
+        <!-- Sweeping Motif / Primer Scanner Window -->
+        <g class="motif-scanner">
+          <rect x="420" y="612" width="185" height="134" rx="8" fill="url(#scanFill)" stroke="#1d4ed8" stroke-opacity="0.68" stroke-width="2" />
+          <line x1="420" y1="606" x2="605" y2="606" stroke="#0284c7" stroke-width="3.2" />
+          <text x="428" y="600" font-family="JetBrains Mono, monospace" font-size="10" font-weight="700" fill="#1e3a8a">CONSERVED MOTIF SCAN</text>
+        </g>
+
+        {seq_svg}
       </g>
     </svg>
     """
+    return _minify_html(raw_svg)
 
 
-CLEANROOM_CSS = f"""
+CLEANROOM_STYLE = """
 <style>
 @import url('https://fonts.googleapis.com/css2?family=Chakra+Petch:wght@500;600;700&family=IBM+Plex+Sans:wght@400;500;600&family=JetBrains+Mono:wght@400;500;600&display=swap');
 
-html, body, [class*="css"] {{
+html, body, [class*="css"] {
     font-family: 'IBM Plex Sans', sans-serif;
     color: #0f172a;
-}}
+}
 
 h1, h2, h3, h4, h5, .opus-title, .metric-label, .metric-value,
-.stTabs [data-baseweb="tab"], div.stButton > button, div.stDownloadButton > button {{
+.stTabs [data-baseweb="tab"], div.stButton > button, div.stDownloadButton > button {
     font-family: 'Chakra Petch', sans-serif !important;
-}}
+}
 
-code, pre {{
+code, pre {
     font-family: 'JetBrains Mono', monospace !important;
-}}
+}
 
 /* Sterile platinum cleanroom base with subtle lab coordinate micro-grid */
-.stApp {{
+.stApp {
     background-color: #edf2f7;
     background-image:
         radial-gradient(circle at 82% 16%, rgba(59, 130, 246, 0.13) 0%, transparent 42%),
@@ -279,208 +237,151 @@ code, pre {{
         linear-gradient(to bottom, rgba(148, 163, 184, 0.11) 1px, transparent 1px);
     background-size: 100% 100%, 100% 100%, 36px 36px, 36px 36px;
     background-attachment: fixed;
-}}
+}
 
 [data-testid="stHeader"],
 [data-testid="stAppViewContainer"],
-[data-testid="stMain"] {{
+[data-testid="stMain"] {
     background: transparent !important;
-}}
+}
 
-[data-testid="stMainBlockContainer"] {{
+[data-testid="stMainBlockContainer"] {
     position: relative;
     z-index: 2;
-}}
+}
 
-section[data-testid="stSidebar"] {{
+section[data-testid="stSidebar"] {
     background: rgba(248, 250, 252, 0.85) !important;
     backdrop-filter: blur(18px);
     -webkit-backdrop-filter: blur(18px);
     border-right: 1px solid rgba(148, 163, 184, 0.35);
     z-index: 3;
-}}
+}
 
 /* ============================================================================
-   CONTINUOUS 40-SECOND CONSECUTIVE MOLECULAR STAGE (GPU COMPOSITED)
+   UNIFIED METABOLIC + RIBOSOME + SEQUENCE STAGE (PURE GPU CSS — ZERO LAG)
    ============================================================================ */
-.opus-consecutive-stage {{
+.opus-unified-stage {
     position: fixed;
     inset: 0;
     z-index: 0;
     pointer-events: none;
     overflow: hidden;
-}}
+    opacity: 0.60;
+}
 
-.seq-layer {{
-    position: absolute;
-    inset: 0;
-    opacity: 0;
-    will-change: opacity, transform;
-}}
-
-/* 4 consecutive 10s slots inside a 40s loop (25% each with smooth 3% crossfades) */
-.scene-1-dna       {{ animation: slotOne   40s ease-in-out infinite; }}
-.scene-2-phage     {{ animation: slotTwo   40s ease-in-out infinite; }}
-.scene-3-metabolic {{ animation: slotThree 40s ease-in-out infinite; }}
-.scene-4-alignment {{ animation: slotFour  40s ease-in-out infinite; }}
-
-@keyframes slotOne {{
-    0%   {{ opacity: 0.58; }}
-    22%  {{ opacity: 0.58; }}
-    25%  {{ opacity: 0; }}
-    97%  {{ opacity: 0; }}
-    100% {{ opacity: 0.58; }}
-}}
-@keyframes slotTwo {{
-    0%, 22%  {{ opacity: 0; }}
-    25%, 47% {{ opacity: 0.56; }}
-    50%, 100% {{ opacity: 0; }}
-}}
-@keyframes slotThree {{
-    0%, 47%  {{ opacity: 0; }}
-    50%, 72% {{ opacity: 0.58; }}
-    75%, 100% {{ opacity: 0; }}
-}}
-@keyframes slotFour {{
-    0%, 72%  {{ opacity: 0; }}
-    75%, 97% {{ opacity: 0.56; }}
-    100%     {{ opacity: 0; }}
-}}
-
-/* Scene 1 Internal Motion: Helical Rotation Glide + H-Bond Pulse */
-.dna-helix-wrap {{
-    position: absolute;
-    top: -32vh;
-    right: 7vw;
-    width: 400px;
-    height: 2016px;
-    transform: rotate(27deg);
-    transform-origin: center center;
-}}
-.dna-helix-mover {{
-    width: 100%;
-    height: 100%;
-    animation: dnaHelixGlide 14s linear infinite;
-}}
-@keyframes dnaHelixGlide {{
-    0%   {{ transform: translateY(0px); }}
-    100% {{ transform: translateY(-288px); }}
-}}
-.hb-pulse-a {{ animation: hbPulse 2.4s ease-in-out infinite; }}
-.hb-pulse-b {{ animation: hbPulse 2.4s ease-in-out 1.2s infinite; }}
-@keyframes hbPulse {{
-    0%, 100% {{ opacity: 0.25; }}
-    50%      {{ opacity: 1.0; }}
-}}
-
-/* Scene 2 Internal Motion: Phage Docking, DNA Injection & Lytic Ripples */
-.phage-virion-a {{ animation: phageDockA 5s ease-in-out infinite; }}
-.phage-virion-b {{ animation: phageDockB 5s ease-in-out 1.2s infinite; }}
-@keyframes phageDockA {{
-    0%, 100% {{ transform: translateY(-34px); }}
-    35%, 75% {{ transform: translateY(0px); }}
-}}
-@keyframes phageDockB {{
-    0%, 100% {{ transform: translateY(-42px); }}
-    35%, 75% {{ transform: translateY(0px); }}
-}}
-.phage-dna-stream {{
-    animation: dnaInject 2.5s linear infinite;
-}}
-@keyframes dnaInject {{
-    0%   {{ stroke-dashoffset: 160; opacity: 0.2; }}
-    50%  {{ opacity: 0.95; }}
-    100% {{ stroke-dashoffset: 0; opacity: 0.3; }}
-}}
-.lytic-ripple-a {{
+/* Zone 1: Metabolic Flux & Awakening Rings */
+.meta-flux-fast {
+    animation: fluxRunFast 3.0s linear infinite;
+}
+.meta-flux-slow {
+    animation: fluxRunSlow 4.2s linear infinite;
+}
+@keyframes fluxRunFast {
+    0%   { stroke-dashoffset: 208; }
+    100% { stroke-dashoffset: 0; }
+}
+@keyframes fluxRunSlow {
+    0%   { stroke-dashoffset: 226; }
+    100% { stroke-dashoffset: 0; }
+}
+.wake-ring-a {
     transform-box: fill-box;
     transform-origin: center;
-    animation: rippleExpand 5s ease-out infinite;
-}}
-.lytic-ripple-b {{
+    animation: wakeExpand 3.2s ease-out infinite;
+}
+.wake-ring-b {
     transform-box: fill-box;
     transform-origin: center;
-    animation: rippleExpand 5s ease-out 1.2s infinite;
-}}
-@keyframes rippleExpand {{
-    0%, 55%  {{ transform: scale(0.4); opacity: 0; }}
-    70%      {{ opacity: 0.75; }}
-    100%     {{ transform: scale(4.2); opacity: 0; }}
-}}
+    animation: wakeExpand 3.2s ease-out 1.6s infinite;
+}
+@keyframes wakeExpand {
+    0%   { transform: scale(0.55); opacity: 0.88; }
+    100% { transform: scale(2.35); opacity: 0; }
+}
 
-/* Scene 3 Internal Motion: Metabolic Flux & Awakening Pulses */
-.metabolic-flux {{
-    animation: fluxFlow 3.2s linear infinite;
-}}
-@keyframes fluxFlow {{
-    0%   {{ stroke-dashoffset: 208; }}
-    100% {{ stroke-dashoffset: 0; }}
-}}
-.node-ring-a {{
+/* Zone 2: 100S Dimer Splitting + Active 70S Ribosome Translation */
+.dimer-left {
+    animation: dimerSplitLeft 6s ease-in-out infinite;
+}
+.dimer-right {
+    animation: dimerSplitRight 6s ease-in-out infinite;
+}
+@keyframes dimerSplitLeft {
+    0%, 25%, 100% { transform: translateX(0px); }
+    55%, 75%      { transform: translateX(-14px); }
+}
+@keyframes dimerSplitRight {
+    0%, 25%, 100% { transform: translateX(0px); }
+    55%, 75%      { transform: translateX(14px); }
+}
+.hflx-pulse {
     transform-box: fill-box;
     transform-origin: center;
-    animation: ringWake 3s ease-out infinite;
-}}
-.node-ring-b {{
-    transform-box: fill-box;
-    transform-origin: center;
-    animation: ringWake 3s ease-out 1.5s infinite;
-}}
-@keyframes ringWake {{
-    0%   {{ transform: scale(0.6); opacity: 0.85; }}
-    100% {{ transform: scale(2.2); opacity: 0; }}
-}}
+    animation: hflxRing 3s ease-out infinite;
+}
+@keyframes hflxRing {
+    0%   { transform: scale(0.5); opacity: 0.9; }
+    100% { transform: scale(2.4); opacity: 0; }
+}
+.ribo-50s {
+    animation: riboBreatheTop 3.6s ease-in-out infinite;
+}
+.ribo-30s {
+    animation: riboBreatheBot 3.6s ease-in-out infinite;
+}
+@keyframes riboBreatheTop {
+    0%, 100% { transform: translateY(0px); }
+    50%      { transform: translateY(-4px); }
+}
+@keyframes riboBreatheBot {
+    0%, 100% { transform: translateY(0px); }
+    50%      { transform: translateY(4px); }
+}
+.mrna-slide {
+    animation: mrnaFeed 2.4s linear infinite;
+}
+@keyframes mrnaFeed {
+    0%   { stroke-dashoffset: 32; }
+    100% { stroke-dashoffset: 0; }
+}
+.peptide-wave {
+    animation: pepGrow 3.6s ease-in-out infinite;
+}
+@keyframes pepGrow {
+    0%, 100% { transform: translateY(0px); opacity: 0.72; }
+    50%      { transform: translateY(-10px); opacity: 1.0; }
+}
 
-/* Scene 4 Internal Motion: Sequence Scroll & Motif Scanner */
-.seq-scroll-0 {{ animation: seqDriftA 12s linear infinite; }}
-.seq-scroll-1 {{ animation: seqDriftB 12s linear infinite; }}
-@keyframes seqDriftA {{
-    0%   {{ transform: translateX(0px); }}
-    100% {{ transform: translateX(-180px); }}
-}}
-@keyframes seqDriftB {{
-    0%   {{ transform: translateX(-180px); }}
-    100% {{ transform: translateX(0px); }}
-}}
-.primer-scanner {{
-    animation: scanSweep 6s ease-in-out infinite alternate;
-}}
-@keyframes scanSweep {{
-    0%   {{ transform: translateX(-60px); }}
-    100% {{ transform: translateX(420px); }}
-}}
+/* Zone 3: Sequence Alignment Tracks & Conserved Motif Scanner */
+.seq-drift-a {
+    animation: seqDriftLeft 18s linear infinite;
+}
+.seq-drift-b {
+    animation: seqDriftRight 18s linear infinite;
+}
+@keyframes seqDriftLeft {
+    0%   { transform: translateX(0px); }
+    100% { transform: translateX(-160px); }
+}
+@keyframes seqDriftRight {
+    0%   { transform: translateX(-160px); }
+    100% { transform: translateX(0px); }
+}
+.motif-scanner {
+    animation: motifSweep 7.5s ease-in-out infinite alternate;
+}
+@keyframes motifSweep {
+    0%   { transform: translateX(-70px); }
+    100% { transform: translateX(520px); }
+}
 
-/* Subtle Consecutive Scene Telemetry Badge (Bottom Right) */
-.stage-telemetry {{
-    position: fixed;
-    right: 22px;
-    bottom: 16px;
-    z-index: 2;
-    pointer-events: none;
-    background: rgba(255, 255, 255, 0.78);
-    backdrop-filter: blur(10px);
-    border: 1px solid rgba(148, 163, 184, 0.4);
-    border-radius: 6px;
-    padding: 4px 10px;
-    font-family: 'JetBrains Mono', monospace;
-    font-size: 0.68rem;
-    font-weight: 600;
-    color: #1e3a8a;
-    letter-spacing: 0.5px;
-}}
-.stage-telemetry::after {{
-    content: "SEQ 01/04 // 3D DNA HELIX & H-BONDS";
-    animation: telemetryLabel 40s steps(1) infinite;
-}}
-@keyframes telemetryLabel {{
-    0%   {{ content: "SEQ 01/04 // 3D DNA HELIX & H-BONDS"; }}
-    25%  {{ content: "SEQ 02/04 // PHAGE DOCKING & LYSIS"; }}
-    50%  {{ content: "SEQ 03/04 // METABOLIC WAKE NETWORK"; }}
-    75%  {{ content: "SEQ 04/04 // SEQUENCE ALIGNMENT SCAN"; }}
-}}
+@media (prefers-reduced-motion: reduce) {
+    .opus-unified-stage * { animation: none !important; }
+}
 
 /* Frosted Cleanroom Header */
-.opus-header {{
+.opus-header {
     background: rgba(255, 255, 255, 0.76);
     backdrop-filter: blur(16px);
     -webkit-backdrop-filter: blur(16px);
@@ -492,22 +393,22 @@ section[data-testid="stSidebar"] {{
     justify-content: space-between;
     align-items: center;
     box-shadow: 0 8px 28px rgba(15, 23, 42, 0.06);
-}}
-.opus-title {{
+}
+.opus-title {
     font-size: 1.95rem;
     font-weight: 700;
     letter-spacing: 0.8px;
     color: #1e3a8a;
     margin: 0;
     line-height: 1.1;
-}}
-.opus-sub {{
+}
+.opus-sub {
     color: #475569;
     font-size: 0.88rem;
     margin-top: 4px;
     letter-spacing: 0.2px;
-}}
-.opus-pill {{
+}
+.opus-pill {
     background: rgba(241, 245, 249, 0.9);
     border: 1px solid rgba(148, 163, 184, 0.45);
     color: #1e293b;
@@ -518,10 +419,10 @@ section[data-testid="stSidebar"] {{
     font-weight: 600;
     letter-spacing: 0.5px;
     text-transform: uppercase;
-}}
+}
 
 /* Frosted Glass KPI Cards */
-.metric-card {{
+.metric-card {
     background: rgba(255, 255, 255, 0.72);
     backdrop-filter: blur(14px);
     -webkit-backdrop-filter: blur(14px);
@@ -531,54 +432,54 @@ section[data-testid="stSidebar"] {{
     min-height: 108px;
     box-shadow: 0 4px 18px rgba(15, 23, 42, 0.05);
     transition: border-color 0.2s ease, box-shadow 0.2s ease;
-}}
-.metric-card:hover {{
+}
+.metric-card:hover {
     border-color: rgba(29, 78, 216, 0.5);
     box-shadow: 0 6px 22px rgba(29, 78, 216, 0.10);
-}}
-.metric-label {{
+}
+.metric-label {
     color: #64748b;
     font-size: 0.72rem;
     text-transform: uppercase;
     letter-spacing: 0.9px;
     font-weight: 600;
-}}
-.metric-value {{
+}
+.metric-value {
     color: #0f172a;
     font-size: 1.28rem;
     font-weight: 700;
     margin-top: 6px;
     letter-spacing: 0.3px;
-}}
-.metric-sub {{
+}
+.metric-sub {
     color: #1d4ed8;
     font-family: 'JetBrains Mono', monospace;
     font-size: 0.72rem;
     margin-top: 5px;
-}}
+}
 
 /* Evidence-Aware Status Badges */
-.badge-neutral {{
+.badge-neutral {
     display: inline-block; padding: 5px 11px; border-radius: 6px;
     background: rgba(219, 234, 254, 0.85); border: 1px solid rgba(59, 130, 246, 0.45);
     color: #1e40af; font-family: 'Chakra Petch', sans-serif; font-size: 0.78rem;
     font-weight: 600; letter-spacing: 0.4px; margin: 3px 8px 3px 0; text-transform: uppercase;
-}}
-.badge-amber {{
+}
+.badge-amber {
     display: inline-block; padding: 5px 11px; border-radius: 6px;
     background: rgba(254, 243, 199, 0.9); border: 1px solid rgba(217, 119, 6, 0.45);
     color: #92400e; font-family: 'Chakra Petch', sans-serif; font-size: 0.78rem;
     font-weight: 600; letter-spacing: 0.4px; margin: 3px 8px 3px 0; text-transform: uppercase;
-}}
-.badge-red {{
+}
+.badge-red {
     display: inline-block; padding: 5px 11px; border-radius: 6px;
     background: rgba(254, 226, 226, 0.9); border: 1px solid rgba(220, 38, 38, 0.45);
     color: #991b1b; font-family: 'Chakra Petch', sans-serif; font-size: 0.78rem;
     font-weight: 600; letter-spacing: 0.4px; margin: 3px 8px 3px 0; text-transform: uppercase;
-}}
+}
 
 /* Electric Sapphire Primary Buttons */
-div.stButton > button[kind="primary"] {{
+div.stButton > button[kind="primary"] {
     background: linear-gradient(135deg, #1e3a8a, #2563eb) !important;
     color: #ffffff !important;
     border: 1px solid #1d4ed8 !important;
@@ -587,35 +488,35 @@ div.stButton > button[kind="primary"] {{
     letter-spacing: 0.7px !important;
     text-transform: uppercase !important;
     box-shadow: 0 4px 14px rgba(37, 99, 235, 0.25);
-}}
-div.stButton > button[kind="primary"]:hover {{
+}
+div.stButton > button[kind="primary"]:hover {
     filter: brightness(1.08);
-}}
+}
 
 /* Secondary & Export Buttons */
-div.stButton > button:not([kind="primary"]), div.stDownloadButton > button {{
+div.stButton > button:not([kind="primary"]), div.stDownloadButton > button {
     background: rgba(255, 255, 255, 0.85) !important;
     color: #0f172a !important;
     border: 1px solid rgba(148, 163, 184, 0.5) !important;
     border-radius: 8px !important;
     font-weight: 600 !important;
     letter-spacing: 0.4px !important;
-}}
-div.stButton > button:not([kind="primary"]):hover, div.stDownloadButton > button:hover {{
+}
+div.stButton > button:not([kind="primary"]):hover, div.stDownloadButton > button:hover {
     border-color: #2563eb !important;
     color: #1d4ed8 !important;
-}}
+}
 
 /* Numbered Cleanroom Navigation Tabs */
-.stTabs [data-baseweb="tab-list"] {{
+.stTabs [data-baseweb="tab-list"] {
     gap: 8px;
     background: rgba(255, 255, 255, 0.72);
     backdrop-filter: blur(14px);
     padding: 6px 8px;
     border-radius: 10px;
     border: 1px solid rgba(148, 163, 184, 0.35);
-}}
-.stTabs [data-baseweb="tab"] {{
+}
+.stTabs [data-baseweb="tab"] {
     border-radius: 6px;
     color: #475569;
     font-weight: 600;
@@ -623,31 +524,25 @@ div.stButton > button:not([kind="primary"]):hover, div.stDownloadButton > button
     text-transform: uppercase;
     font-size: 0.84rem;
     padding: 8px 14px;
-}}
-.stTabs [aria-selected="true"] {{
+}
+.stTabs [aria-selected="true"] {
     background: rgba(219, 234, 254, 0.75) !important;
     color: #1d4ed8 !important;
     border-bottom: 2px solid #1d4ed8 !important;
-}}
+}
 
-div[data-testid="stDataFrame"], div[data-testid="stExpander"] {{
+div[data-testid="stDataFrame"], div[data-testid="stExpander"] {
     background: rgba(255, 255, 255, 0.76);
     backdrop-filter: blur(12px);
     border-radius: 10px;
-}}
+}
 </style>
-
-<div class="opus-consecutive-stage" aria-hidden="true">
-    <div class="seq-layer scene-1-dna">
-        <div class="dna-helix-wrap"><div class="dna-helix-mover">{_svg_dna_helix()}</div></div>
-    </div>
-    <div class="seq-layer scene-2-phage">{_svg_phage_docking()}</div>
-    <div class="seq-layer scene-3-metabolic">{_svg_metabolic_network()}</div>
-    <div class="seq-layer scene-4-alignment">{_svg_sequence_alignment()}</div>
-</div>
-<div class="stage-telemetry" aria-hidden="true"></div>
 """
-st.markdown(CLEANROOM_CSS, unsafe_allow_html=True)
+
+st.markdown(
+    CLEANROOM_STYLE + f'<div class="opus-unified-stage" aria-hidden="true">{_build_unified_scene_svg()}</div>',
+    unsafe_allow_html=True,
+)
 
 
 # ------------------------------------------------------------------------------
