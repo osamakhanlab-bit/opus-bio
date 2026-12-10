@@ -6,134 +6,391 @@ import streamlit as st
 import bio_engine as be
 
 # ------------------------------------------------------------------------------
-# PAGE CONFIG & OBSIDIAN MOLECULAR GLASSMORPHISM CSS
+# PAGE CONFIG (ZERO EMOJIS)
 # ------------------------------------------------------------------------------
 st.set_page_config(
     page_title=f"OPUS {be.OPUS_VERSION} — Organism Profiling & Unified Sequence System",
-    page_icon="🧬",
     layout="wide",
     initial_sidebar_state="expanded",
 )
 
-AESTHETIC_CSS = """
+
+# ------------------------------------------------------------------------------
+# CLEANROOM GLASS + CHAKRA PETCH (FONT 1) + ANIMATED DNA HELIX BACKGROUND
+# ------------------------------------------------------------------------------
+def _build_helix_svg(strand_id: str) -> str:
+    """Build a seamless repeating 3D-shaded translucent sapphire DNA double helix."""
+    # Exact mathematical half-period = 120px, full period = 240px (repeats 7x = 1680px)
+    rungs_data = [
+        (0, 50.0, 190.0),
+        (20, 59.4, 180.6),
+        (40, 85.0, 155.0),
+        (80, 155.0, 85.0),
+        (100, 180.6, 59.4),
+        (120, 190.0, 50.0),
+        (140, 180.6, 59.4),
+        (160, 155.0, 85.0),
+        (200, 85.0, 155.0),
+        (220, 59.4, 180.6),
+    ]
+
+    unit_parts = []
+    # Base-pair rungs + phosphate nodes
+    for idx, (y, x1, x2) in enumerate(rungs_data):
+        xm = (x1 + x2) / 2.0
+        pulse_cls = "dna-rung-a" if idx % 2 == 0 else "dna-rung-b"
+        unit_parts.append(
+            f'<line x1="{x1}" y1="{y}" x2="{xm}" y2="{y}" stroke="url(#rungA_{strand_id})" '
+            f'stroke-width="3.2" stroke-linecap="round" class="{pulse_cls}" />'
+            f'<line x1="{xm}" y1="{y}" x2="{x2}" y2="{y}" stroke="url(#rungB_{strand_id})" '
+            f'stroke-width="3.2" stroke-linecap="round" class="{pulse_cls}" />'
+            f'<circle cx="{x1}" cy="{y}" r="4.6" fill="url(#node_{strand_id})" />'
+            f'<circle cx="{x2}" cy="{y}" r="4.6" fill="url(#node_{strand_id})" />'
+        )
+
+    # Back backbone strand + front glass backbone strand
+    unit_parts.append(
+        f'<path d="M 190,0 C 190,45 50,75 50,120 C 50,165 190,195 190,240" '
+        f'fill="none" stroke="url(#backStrand_{strand_id})" stroke-width="11" stroke-linecap="round" />'
+        f'<path d="M 50,0 C 50,45 190,75 190,120 C 190,165 50,195 50,240" '
+        f'fill="none" stroke="url(#frontStrand_{strand_id})" stroke-width="13" stroke-linecap="round" />'
+        f'<path d="M 50,0 C 50,45 190,75 190,120 C 50,165 50,195 50,240" '
+        f'fill="none" stroke="rgba(255,255,255,0.55)" stroke-width="2.5" stroke-linecap="round" />'
+    )
+    unit_svg = "".join(unit_parts)
+    repeats = "".join(f'<g transform="translate(0, {k * 240})">{unit_svg}</g>' for k in range(8))
+
+    return f"""
+    <svg viewBox="0 0 240 1920" xmlns="http://www.w3.org/2000/svg" preserveAspectRatio="xMidYMin slice">
+      <defs>
+        <linearGradient id="frontStrand_{strand_id}" x1="0%" y1="0%" x2="100%" y2="0%">
+          <stop offset="0%" stop-color="#1d4ed8" stop-opacity="0.72" />
+          <stop offset="50%" stop-color="#38bdf8" stop-opacity="0.62" />
+          <stop offset="100%" stop-color="#1e40af" stop-opacity="0.75" />
+        </linearGradient>
+        <linearGradient id="backStrand_{strand_id}" x1="0%" y1="0%" x2="100%" y2="0%">
+          <stop offset="0%" stop-color="#93c5fd" stop-opacity="0.45" />
+          <stop offset="50%" stop-color="#60a5fa" stop-opacity="0.38" />
+          <stop offset="100%" stop-color="#3b82f6" stop-opacity="0.48" />
+        </linearGradient>
+        <linearGradient id="rungA_{strand_id}" x1="0%" y1="0%" x2="100%" y2="0%">
+          <stop offset="0%" stop-color="#2563eb" stop-opacity="0.52" />
+          <stop offset="100%" stop-color="#93c5fd" stop-opacity="0.28" />
+        </linearGradient>
+        <linearGradient id="rungB_{strand_id}" x1="0%" y1="0%" x2="100%" y2="0%">
+          <stop offset="0%" stop-color="#93c5fd" stop-opacity="0.28" />
+          <stop offset="100%" stop-color="#0284c7" stop-opacity="0.52" />
+        </linearGradient>
+        <radialGradient id="node_{strand_id}" cx="35%" cy="35%" r="65%">
+          <stop offset="0%" stop-color="#ffffff" stop-opacity="0.95" />
+          <stop offset="55%" stop-color="#3b82f6" stop-opacity="0.78" />
+          <stop offset="100%" stop-color="#1e3a8a" stop-opacity="0.85" />
+        </radialGradient>
+      </defs>
+      {repeats}
+    </svg>
+    """
+
+
+CLEANROOM_CSS = f"""
 <style>
-@import url('https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500&display=swap');
+@import url('https://fonts.googleapis.com/css2?family=Chakra+Petch:wght@500;600;700&family=IBM+Plex+Sans:wght@400;500;600&family=JetBrains+Mono:wght@400;500;600&display=swap');
 
-html, body, [class*="css"] { font-family: 'Inter', sans-serif; }
+html, body, [class*="css"] {{
+    font-family: 'IBM Plex Sans', sans-serif;
+    color: #0f172a;
+}}
 
-.stApp {
-    background-color: #050b14;
+h1, h2, h3, h4, h5, .opus-title, .metric-label, .metric-value,
+.stTabs [data-baseweb="tab"], div.stButton > button, div.stDownloadButton > button {{
+    font-family: 'Chakra Petch', sans-serif !important;
+}}
+
+code, pre {{
+    font-family: 'JetBrains Mono', monospace !important;
+}}
+
+/* Sterile platinum cleanroom base with subtle lab coordinate micro-grid */
+.stApp {{
+    background-color: #edf2f7;
     background-image:
-        radial-gradient(circle at 14% 18%, rgba(20, 184, 166, 0.17) 0%, transparent 38%),
-        radial-gradient(circle at 86% 14%, rgba(14, 165, 233, 0.16) 0%, transparent 40%),
-        radial-gradient(circle at 52% 88%, rgba(56, 189, 248, 0.10) 0%, transparent 45%),
-        url("data:image/svg+xml,%3Csvg width='120' height='120' viewBox='0 0 120 120' xmlns='http://www.w3.org/2000/svg'%3E%3Cg fill='none' stroke='%2314b8a6' stroke-opacity='0.075' stroke-width='1'%3E%3Cpath d='M60 8 L104 34 L104 86 L60 112 L16 86 L16 34 Z'/%3E%3Ccircle cx='60' cy='8' r='2.2' fill='%2338bdf8' fill-opacity='0.22'/%3E%3Ccircle cx='104' cy='34' r='2.2' fill='%2314b8a6' fill-opacity='0.22'/%3E%3Ccircle cx='104' cy='86' r='2.2' fill='%2338bdf8' fill-opacity='0.18'/%3E%3Ccircle cx='60' cy='112' r='2.2' fill='%2314b8a6' fill-opacity='0.22'/%3E%3C/g%3E%3C/svg%3E");
+        radial-gradient(circle at 82% 16%, rgba(59, 130, 246, 0.14) 0%, transparent 42%),
+        radial-gradient(circle at 18% 85%, rgba(14, 165, 233, 0.10) 0%, transparent 44%),
+        linear-gradient(to right, rgba(148, 163, 184, 0.11) 1px, transparent 1px),
+        linear-gradient(to bottom, rgba(148, 163, 184, 0.11) 1px, transparent 1px);
+    background-size: 100% 100%, 100% 100%, 36px 36px, 36px 36px;
     background-attachment: fixed;
-}
+}}
 
-section[data-testid="stSidebar"] {
-    background: rgba(8, 15, 28, 0.80) !important;
-    backdrop-filter: blur(16px);
-    border-right: 1px solid rgba(56, 189, 248, 0.18);
-}
+[data-testid="stHeader"] {{
+    background: transparent !important;
+}}
 
-.opus-header {
-    background: rgba(12, 22, 39, 0.75);
+[data-testid="stAppViewContainer"] {{
+    background: transparent !important;
+}}
+
+/* Keep interactive content above the animated DNA background */
+[data-testid="stMainBlockContainer"] {{
+    position: relative;
+    z-index: 2;
+}}
+
+section[data-testid="stSidebar"] {{
+    background: rgba(248, 250, 252, 0.86) !important;
+    backdrop-filter: blur(18px);
+    -webkit-backdrop-filter: blur(18px);
+    border-right: 1px solid rgba(148, 163, 184, 0.35);
+    z-index: 3;
+}}
+
+/* Animated Translucent DNA Double Helix Layer */
+.opus-dna-stage {{
+    position: fixed;
+    inset: 0;
+    z-index: 0;
+    pointer-events: none;
+    overflow: hidden;
+}}
+
+.dna-track-primary {{
+    position: absolute;
+    top: -35vh;
+    right: 6vw;
+    width: 390px;
+    height: 1920px;
+    transform: rotate(28deg);
+    transform-origin: center center;
+    opacity: 0.42;
+    filter: drop-shadow(0 12px 24px rgba(37, 99, 235, 0.18));
+}}
+
+.dna-track-primary .dna-mover {{
+    width: 100%;
+    height: 100%;
+    animation: helixGlidePrimary 24s linear infinite;
+    will-change: transform;
+}}
+
+.dna-track-secondary {{
+    position: absolute;
+    top: -25vh;
+    left: 22vw;
+    width: 520px;
+    height: 1920px;
+    transform: rotate(28deg);
+    transform-origin: center center;
+    opacity: 0.16;
+    filter: blur(2.2px);
+}}
+
+.dna-track-secondary .dna-mover {{
+    width: 100%;
+    height: 100%;
+    animation: helixGlideSecondary 38s linear infinite;
+    will-change: transform;
+}}
+
+@keyframes helixGlidePrimary {{
+    0%   {{ transform: translateY(0px); }}
+    100% {{ transform: translateY(-240px); }}
+}}
+
+@keyframes helixGlideSecondary {{
+    0%   {{ transform: translateY(-240px); }}
+    100% {{ transform: translateY(0px); }}
+}}
+
+.dna-rung-a {{
+    animation: rungPulse 4.5s ease-in-out infinite;
+}}
+.dna-rung-b {{
+    animation: rungPulse 4.5s ease-in-out 2.25s infinite;
+}}
+
+@keyframes rungPulse {{
+    0%, 100% {{ opacity: 0.45; }}
+    50%      {{ opacity: 0.95; }}
+}}
+
+@media (prefers-reduced-motion: reduce) {{
+    .dna-track-primary .dna-mover,
+    .dna-track-secondary .dna-mover,
+    .dna-rung-a,
+    .dna-rung-b {{
+        animation: none !important;
+    }}
+}}
+
+/* Frosted Cleanroom Header */
+.opus-header {{
+    background: rgba(255, 255, 255, 0.78);
     backdrop-filter: blur(16px);
-    border: 1px solid rgba(45, 212, 191, 0.28);
-    border-radius: 16px;
+    -webkit-backdrop-filter: blur(16px);
+    border: 1px solid rgba(148, 163, 184, 0.38);
+    border-radius: 14px;
     padding: 18px 24px;
     margin-bottom: 18px;
     display: flex;
     justify-content: space-between;
     align-items: center;
-    box-shadow: 0 8px 32px rgba(0, 0, 0, 0.35);
-}
-.opus-title {
-    font-size: 1.75rem;
+    box-shadow: 0 8px 28px rgba(15, 23, 42, 0.06);
+}}
+.opus-title {{
+    font-size: 1.95rem;
     font-weight: 700;
-    letter-spacing: 0.4px;
-    background: linear-gradient(90deg, #f8fafc, #2dd4bf, #38bdf8);
-    -webkit-background-clip: text;
-    -webkit-text-fill-color: transparent;
+    letter-spacing: 0.8px;
+    color: #1e3a8a;
     margin: 0;
-}
-.opus-sub { color: #94a3b8; font-size: 0.88rem; margin-top: 2px; }
-.opus-pill {
-    background: rgba(20, 184, 166, 0.14);
-    border: 1px solid rgba(45, 212, 191, 0.38);
-    color: #5eead4;
-    padding: 6px 14px;
-    border-radius: 999px;
-    font-size: 0.78rem;
+    line-height: 1.1;
+}}
+.opus-sub {{
+    color: #475569;
+    font-size: 0.88rem;
+    margin-top: 4px;
+    letter-spacing: 0.2px;
+}}
+.opus-pill {{
+    background: rgba(241, 245, 249, 0.9);
+    border: 1px solid rgba(148, 163, 184, 0.45);
+    color: #1e293b;
+    padding: 5px 12px;
+    border-radius: 6px;
+    font-family: 'Chakra Petch', sans-serif;
+    font-size: 0.74rem;
     font-weight: 600;
-}
+    letter-spacing: 0.5px;
+    text-transform: uppercase;
+}}
 
-.metric-card {
-    background: rgba(15, 25, 42, 0.70);
+/* Frosted Glass KPI Cards */
+.metric-card {{
+    background: rgba(255, 255, 255, 0.76);
     backdrop-filter: blur(14px);
-    border: 1px solid rgba(56, 189, 248, 0.22);
-    border-radius: 14px;
+    -webkit-backdrop-filter: blur(14px);
+    border: 1px solid rgba(148, 163, 184, 0.36);
+    border-radius: 12px;
     padding: 14px 16px;
     min-height: 108px;
-    box-shadow: 0 6px 24px rgba(0, 0, 0, 0.25);
-}
-.metric-label {
-    color: #94a3b8;
-    font-size: 0.73rem;
+    box-shadow: 0 4px 18px rgba(15, 23, 42, 0.05);
+    transition: border-color 0.2s ease, box-shadow 0.2s ease;
+}}
+.metric-card:hover {{
+    border-color: rgba(29, 78, 216, 0.5);
+    box-shadow: 0 6px 22px rgba(29, 78, 216, 0.10);
+}}
+.metric-label {{
+    color: #64748b;
+    font-size: 0.72rem;
     text-transform: uppercase;
-    letter-spacing: 0.7px;
+    letter-spacing: 0.9px;
     font-weight: 600;
-}
-.metric-value { color: #f1f5f9; font-size: 1.24rem; font-weight: 700; margin-top: 6px; }
-.metric-sub { color: #38bdf8; font-size: 0.75rem; margin-top: 4px; }
+}}
+.metric-value {{
+    color: #0f172a;
+    font-size: 1.28rem;
+    font-weight: 700;
+    margin-top: 6px;
+    letter-spacing: 0.3px;
+}}
+.metric-sub {{
+    color: #1d4ed8;
+    font-family: 'JetBrains Mono', monospace;
+    font-size: 0.72rem;
+    margin-top: 5px;
+}}
 
-.badge-neutral {
-    display: inline-block; padding: 5px 11px; border-radius: 8px;
-    background: rgba(56, 189, 248, 0.15); border: 1px solid rgba(56, 189, 248, 0.45);
-    color: #7dd3fc; font-size: 0.8rem; font-weight: 600; margin: 3px 8px 3px 0;
-}
-.badge-amber {
-    display: inline-block; padding: 5px 11px; border-radius: 8px;
-    background: rgba(245, 158, 11, 0.16); border: 1px solid rgba(245, 158, 11, 0.45);
-    color: #fcd34d; font-size: 0.8rem; font-weight: 600; margin: 3px 8px 3px 0;
-}
-.badge-red {
-    display: inline-block; padding: 5px 11px; border-radius: 8px;
-    background: rgba(239, 68, 68, 0.16); border: 1px solid rgba(239, 68, 68, 0.45);
-    color: #fca5a5; font-size: 0.8rem; font-weight: 600; margin: 3px 8px 3px 0;
-}
+/* Evidence-Aware Status Badges */
+.badge-neutral {{
+    display: inline-block; padding: 5px 11px; border-radius: 6px;
+    background: rgba(219, 234, 254, 0.85); border: 1px solid rgba(59, 130, 246, 0.45);
+    color: #1e40af; font-family: 'Chakra Petch', sans-serif; font-size: 0.78rem;
+    font-weight: 600; letter-spacing: 0.4px; margin: 3px 8px 3px 0; text-transform: uppercase;
+}}
+.badge-amber {{
+    display: inline-block; padding: 5px 11px; border-radius: 6px;
+    background: rgba(254, 243, 199, 0.9); border: 1px solid rgba(217, 119, 6, 0.45);
+    color: #92400e; font-family: 'Chakra Petch', sans-serif; font-size: 0.78rem;
+    font-weight: 600; letter-spacing: 0.4px; margin: 3px 8px 3px 0; text-transform: uppercase;
+}}
+.badge-red {{
+    display: inline-block; padding: 5px 11px; border-radius: 6px;
+    background: rgba(254, 226, 226, 0.9); border: 1px solid rgba(220, 38, 38, 0.45);
+    color: #991b1b; font-family: 'Chakra Petch', sans-serif; font-size: 0.78rem;
+    font-weight: 600; letter-spacing: 0.4px; margin: 3px 8px 3px 0; text-transform: uppercase;
+}}
 
-div.stButton > button[kind="primary"] {
-    background: linear-gradient(135deg, #0284c7, #14b8a6) !important;
+/* Electric Sapphire Primary Buttons */
+div.stButton > button[kind="primary"] {{
+    background: linear-gradient(135deg, #1e3a8a, #2563eb) !important;
     color: #ffffff !important;
-    border: none !important;
-    border-radius: 10px !important;
+    border: 1px solid #1d4ed8 !important;
+    border-radius: 8px !important;
     font-weight: 600 !important;
-    box-shadow: 0 4px 16px rgba(20, 184, 166, 0.30);
-}
-.stTabs [data-baseweb="tab-list"] {
+    letter-spacing: 0.7px !important;
+    text-transform: uppercase !important;
+    box-shadow: 0 4px 14px rgba(37, 99, 235, 0.25);
+}}
+div.stButton > button[kind="primary"]:hover {{
+    filter: brightness(1.08);
+}}
+
+/* Secondary & Export Buttons */
+div.stButton > button:not([kind="primary"]), div.stDownloadButton > button {{
+    background: rgba(255, 255, 255, 0.85) !important;
+    color: #0f172a !important;
+    border: 1px solid rgba(148, 163, 184, 0.5) !important;
+    border-radius: 8px !important;
+    font-weight: 600 !important;
+    letter-spacing: 0.4px !important;
+}}
+div.stButton > button:not([kind="primary"]):hover, div.stDownloadButton > button:hover {{
+    border-color: #2563eb !important;
+    color: #1d4ed8 !important;
+}}
+
+/* Numbered Cleanroom Navigation Tabs */
+.stTabs [data-baseweb="tab-list"] {{
     gap: 8px;
-    background: rgba(12, 22, 39, 0.6);
-    padding: 6px;
-    border-radius: 12px;
-    border: 1px solid rgba(56, 189, 248, 0.16);
-}
-.stTabs [data-baseweb="tab"] {
-    border-radius: 8px;
-    color: #cbd5e1;
+    background: rgba(255, 255, 255, 0.76);
+    backdrop-filter: blur(14px);
+    padding: 6px 8px;
+    border-radius: 10px;
+    border: 1px solid rgba(148, 163, 184, 0.35);
+}}
+.stTabs [data-baseweb="tab"] {{
+    border-radius: 6px;
+    color: #475569;
     font-weight: 600;
-    padding: 8px 16px;
-}
-.stTabs [aria-selected="true"] {
-    background: rgba(20, 184, 166, 0.22) !important;
-    color: #5eead4 !important;
-    border-bottom: 2px solid #2dd4bf !important;
-}
-code { font-family: 'JetBrains Mono', monospace !important; }
+    letter-spacing: 0.5px;
+    text-transform: uppercase;
+    font-size: 0.84rem;
+    padding: 8px 14px;
+}}
+.stTabs [aria-selected="true"] {{
+    background: rgba(219, 234, 254, 0.75) !important;
+    color: #1d4ed8 !important;
+    border-bottom: 2px solid #1d4ed8 !important;
+}}
+
+/* Translucent Containers for Dataframes & Expanders */
+div[data-testid="stDataFrame"], div[data-testid="stExpander"] {{
+    background: rgba(255, 255, 255, 0.80);
+    backdrop-filter: blur(12px);
+    border-radius: 10px;
+}}
 </style>
+
+<div class="opus-dna-stage" aria-hidden="true">
+    <div class="dna-track-secondary">
+        <div class="dna-mover">{_build_helix_svg("sec")}</div>
+    </div>
+    <div class="dna-track-primary">
+        <div class="dna-mover">{_build_helix_svg("pri")}</div>
+    </div>
+</div>
 """
-st.markdown(AESTHETIC_CSS, unsafe_allow_html=True)
+st.markdown(CLEANROOM_CSS, unsafe_allow_html=True)
 
 
 # ------------------------------------------------------------------------------
@@ -212,7 +469,7 @@ def build_gemini_dossier() -> str:
         lines.append("## 1. Organism Atlas (Separated Genomic vs. Phenotypic Provenance)")
         if ncbi:
             lines += [
-                "### 1A. Reference Genome Record ``",
+                "### 1A. Reference Genome Record `[NCBI Datasets v2]`",
                 f"- **Organism:** {ncbi['organism']} (TaxID: `{ncbi['tax_id']}`)",
                 f"- **Reference Genome Strain:** `{ncbi['genome_strain']}`",
                 f"- **Assembly Accession:** `{ncbi['accession']}` ({ncbi['assembly_level']}) | **BioSample:** `{ncbi['biosample']}`",
@@ -222,7 +479,7 @@ def build_gemini_dossier() -> str:
             ]
         if bd and bd["found"]:
             lines += [
-                "### 1B. Phenotypic Reference Record ``",
+                "### 1B. Phenotypic Reference Record `[BacDive API v2]`",
                 f"- **Phenotypic Reference Strain:** `{bd['strain_designation']}` (BacDive ID: `{bd['bacdive_id']}` | Type strain: `{bd['is_type_strain']}`)",
                 f"- **Record URL:** {bd['record_url']} (Retrieved: {bd['retrieved_utc']})",
                 f"- **Morphology & Safety:** {bd['gram_stain']} | {bd['cell_shape']} | {bd['motility']} | {bd['oxygen_tolerance']} | {bd['spore_formation']} | **{bd['biosafety_level']}**",
@@ -313,10 +570,10 @@ st.markdown(
     <div class="opus-header">
         <div>
             <div class="opus-title">OPUS {be.OPUS_VERSION}</div>
-            <div class="opus-sub">Organism Profiling &amp; Unified Sequence System &nbsp;•&nbsp; <i>Verified Provenance Workbench</i></div>
+            <div class="opus-sub">Organism Profiling &amp; Unified Sequence System &nbsp;|&nbsp; Verified Provenance Workbench</div>
         </div>
-        <div style="display:flex; gap:10px; align-items:center;">
-            <span class="opus-pill">APIs: NCBI v2 • BacDive v2 • KEGG • Primer3</span>
+        <div style="display:flex; gap:8px; align-items:center; flex-wrap:wrap;">
+            <span class="opus-pill">NCBI v2 &bull; BacDive v2 &bull; KEGG &bull; Primer3</span>
             <span class="opus-pill">{datetime.date.today()}</span>
         </div>
     </div>
@@ -329,14 +586,14 @@ st.markdown(
 # LEFT SIDEBAR
 # ------------------------------------------------------------------------------
 with st.sidebar:
-    st.markdown("### ANALYSIS CONTROL")
+    st.markdown("### ANALYSIS CONFIGURATION")
     st.session_state["ncbi_email"] = st.text_input(
         "NCBI API Email (Required by NCBI)",
         value=st.session_state["ncbi_email"],
         help="Required by NCBI Entrez usage policy. Never stored externally.",
     )
 
-    st.markdown("**Quick Presets**")
+    st.markdown("**QUICK PRESETS**")
     c1, c2 = st.columns(2)
     if c1.button("P. aeruginosa", use_container_width=True):
         st.session_state["target_organism"] = "Pseudomonas aeruginosa"
@@ -349,11 +606,11 @@ with st.sidebar:
         st.session_state["target_organism"] = "Klebsiella pneumoniae"
 
     st.divider()
-    st.markdown("### EXPORT DOSSIER")
+    st.markdown("### EXPORT WORKFLOW")
     dossier_md = build_gemini_dossier()
 
     st.download_button(
-        "Download Provenance Dossier (.MD)",
+        "DOWNLOAD DOSSIER (.MD)",
         data=dossier_md.encode("utf-8"),
         file_name=f"OPUS_v{be.OPUS_VERSION}_Dossier_{datetime.date.today()}.md",
         mime="text/markdown",
@@ -370,7 +627,7 @@ with st.sidebar:
         else "Module,Status\nOPUS,Run any tab to populate CSV\n"
     )
     st.download_button(
-        "Download Active Table (.CSV)",
+        "DOWNLOAD TABLE (.CSV)",
         data=csv_export.encode("utf-8"),
         file_name=f"OPUS_Data_{datetime.date.today()}.csv",
         mime="text/csv",
@@ -387,14 +644,14 @@ with st.sidebar:
         fasta_parts.append(st.session_state["align_fasta"])
 
     st.download_button(
-        "Export Sequences (.FASTA)",
+        "EXPORT SEQUENCES (.FASTA)",
         data=("\n".join(fasta_parts) if fasta_parts else ">OPUS_Empty\n").encode("utf-8"),
         file_name=f"OPUS_Sequences_{datetime.date.today()}.fasta",
         mime="text/plain",
         use_container_width=True,
     )
 
-    with st.expander("1-Click Copy Dossier (.MD)", expanded=False):
+    with st.expander("1-CLICK COPY DOSSIER (.MD)", expanded=False):
         st.code(dossier_md, language="markdown")
 
 
@@ -402,11 +659,11 @@ with st.sidebar:
 # MAIN 5-TAB WORKBENCH
 # ------------------------------------------------------------------------------
 tab1, tab2, tab3, tab4, tab5 = st.tabs([
-    "1. Organism Atlas & KEGG",
-    "2. Matrix Diff & Alignment",
-    "3. Phage Safety Screen",
-    "4. Cancer-Phage Sandbox",
-    "5. Primer3 PCR Designer",
+    "01  ORGANISM ATLAS",
+    "02  MATRIX DIFF",
+    "03  PHAGE SCREEN",
+    "04  VECTOR SANDBOX",
+    "05  PRIMER3",
 ])
 
 
@@ -414,9 +671,9 @@ tab1, tab2, tab3, tab4, tab5 = st.tabs([
 # TAB 1: ORGANISM ATLAS (SEPARATED GENOMIC VS PHENOTYPIC PROVENANCE)
 # ==============================================================================
 with tab1:
-    c_in, c_btn = st.columns([4, 1.4])
+    c_in, c_btn = st.columns([4, 1.5])
     org_input = c_in.text_input(
-        "Organism Name",
+        "Target Organism",
         value=st.session_state["target_organism"],
         label_visibility="collapsed",
         placeholder="e.g., Pseudomonas aeruginosa, Escherichia coli...",
@@ -437,21 +694,19 @@ with tab1:
         if ncbi.get("error"):
             st.warning(ncbi["error"])
 
-        # Explicit Strain Provenance Check Banner
         if bd and bd["found"]:
             is_match, match_note = be.check_strain_match(ncbi["genome_strain"], bd["strain_designation"])
             if is_match:
-                st.info(f"**Strain Provenance Check:** {match_note}")
+                st.info(f"PROVENANCE CHECK: {match_note}")
             else:
-                st.warning(f"**{match_note}**")
+                st.warning(f"PROVENANCE WARNING: {match_note}")
 
-        # Row A: Genomic Reference Cards (NCBI Datasets v2 ONLY)
-        st.markdown("##### Reference Genome Record (`NCBI Datasets v2`)")
+        st.markdown("##### NCBI REFERENCE GENOME RECORD")
         g1, g2, g3, g4 = st.columns(4)
         g1.markdown(
             f'<div class="metric-card"><div class="metric-label">Reference Genome Strain</div>'
             f'<div class="metric-value">{ncbi["genome_strain"]}</div>'
-            f'<div class="metric-sub">TaxID: {ncbi["tax_id"]} • {ncbi["accession"]}</div></div>',
+            f'<div class="metric-sub">TaxID: {ncbi["tax_id"]} | {ncbi["accession"]}</div></div>',
             unsafe_allow_html=True,
         )
         g2.markdown(
@@ -467,20 +722,19 @@ with tab1:
             unsafe_allow_html=True,
         )
         g4.markdown(
-            f'<div class="metric-card"><div class="metric-label">BioSample &amp; Provenance</div>'
+            f'<div class="metric-card"><div class="metric-label">BioSample &amp; Timestamp</div>'
             f'<div class="metric-value" style="font-size:1.05rem;">{ncbi["biosample"]}</div>'
-            f'<div class="metric-sub">Retrieved: {ncbi["retrieved_utc"]}</div></div>',
+            f'<div class="metric-sub">{ncbi["retrieved_utc"]}</div></div>',
             unsafe_allow_html=True,
         )
 
-        # Row B: Phenotypic Reference Cards (BacDive v2 ONLY)
-        st.markdown("##### Phenotypic Reference Record (`BacDive API v2`)")
+        st.markdown("##### BACDIVE PHENOTYPIC REFERENCE RECORD")
         if bd and bd["found"]:
             p1, p2, p3, p4 = st.columns(4)
             p1.markdown(
                 f'<div class="metric-card"><div class="metric-label">Phenotypic Reference Strain</div>'
-                f'<div class="metric-value" style="font-size:1.05rem;">{bd["strain_designation"]}</div>'
-                f'<div class="metric-sub">BacDive ID: {bd["bacdive_id"]} • Type strain: {bd["is_type_strain"]}</div></div>',
+                f'<div class="metric-value" style="font-size:1.02rem;">{bd["strain_designation"]}</div>'
+                f'<div class="metric-sub">BacDive: {bd["bacdive_id"]} | Type: {bd["is_type_strain"]}</div></div>',
                 unsafe_allow_html=True,
             )
             p2.markdown(
@@ -498,16 +752,16 @@ with tab1:
             p4.markdown(
                 f'<div class="metric-card"><div class="metric-label">Morphology &amp; Oxygen</div>'
                 f'<div class="metric-value" style="font-size:1.0rem;">{bd["gram_stain"]} | {bd["cell_shape"]}</div>'
-                f'<div class="metric-sub">{bd["motility"]} • {bd["oxygen_tolerance"]} • {bd["spore_formation"]}</div></div>',
+                f'<div class="metric-sub">{bd["motility"]} | {bd["oxygen_tolerance"]} | {bd["spore_formation"]}</div></div>',
                 unsafe_allow_html=True,
             )
         else:
-            st.info("No BacDive v2 strain record returned (BacDive covers Bacteria & Archaea only).")
+            st.info("No BacDive v2 strain record returned (BacDive covers Bacteria and Archaea only).")
 
         st.markdown("")
         col_l, col_r = st.columns([1.15, 1])
         with col_l:
-            st.markdown("#### Strain-Specific Culture & Carbon Profile (BacDive v2)")
+            st.markdown("#### STRAIN-SPECIFIC CULTURE & CARBON PROFILE (BACDIVE V2)")
             if bd and bd["found"]:
                 st.caption(f"Source record: [{bd['record_url']}]({bd['record_url']}) — applies to `{bd['strain_designation']}`, not automatically to all clinical isolates.")
                 st.write(f"**Culture Media:** {', '.join(bd['culture_media']) if bd['culture_media'] else 'Not listed'}")
@@ -516,21 +770,21 @@ with tab1:
             st.caption(f"**NCBI Lineage:** {ncbi['lineage']}")
 
         with col_r:
-            st.markdown("#### Reference Assemblies (NCBI Datasets v2)")
+            st.markdown("#### REFERENCE ASSEMBLIES (NCBI DATASETS V2)")
             if not ncbi["recent_assemblies"].empty:
                 st.dataframe(ncbi["recent_assemblies"], use_container_width=True, hide_index=True)
             if not st.session_state["atlas_kegg_pathways"].empty:
-                with st.expander(f"KEGG Pathways ({len(st.session_state['atlas_kegg_orgs'])} complete genomes found)"):
+                with st.expander(f"KEGG PATHWAYS ({len(st.session_state['atlas_kegg_orgs'])} COMPLETE GENOMES FOUND)"):
                     st.dataframe(st.session_state["atlas_kegg_pathways"], use_container_width=True, hide_index=True)
 
     st.divider()
-    st.markdown("#### Wake-and-Lyse Cross-Strain KEGG Ortholog (KO) Presence (*P. aeruginosa*)")
-    cw1, cw2 = st.columns([3, 1.4])
+    st.markdown("#### WAKE-AND-LYSE KEGG ORTHOLOG (KO) CONSERVATION SCAN (P. AERUGINOSA)")
+    cw1, cw2 = st.columns([3, 1.5])
     cw1.caption(
         "Scans KEGG complete *P. aeruginosa* genomes for KO gene presence across candidate wake-up pathways and ribosome factors (`hpf` = dormancy preservation; `hflX` = ribosome rescue/reactivation). "
-        "**Note:** KO gene presence in KEGG reference genomes does not prove phenotypic substrate utilization in local clinical MDR isolates."
+        "Note: KO gene presence in KEGG reference genomes does not prove phenotypic substrate utilization in local clinical MDR isolates."
     )
-    if cw2.button("Run Live KEGG KO Scan", type="primary", use_container_width=True):
+    if cw2.button("RUN LIVE KEGG KO SCAN", type="primary", use_container_width=True):
         with st.spinner("Querying KEGG REST for complete P. aeruginosa genomes & KOs..."):
             tot, wdf = cached_wake_conservation()
             st.session_state["wake_total_strains"] = tot
@@ -538,7 +792,7 @@ with tab1:
 
     if not st.session_state["wake_df"].empty:
         wdf = st.session_state["wake_df"]
-        wc1, wc2 = st.columns([1.5, 1])
+        wc1, wc2 = st.columns([1.45, 1])
         with wc1:
             st.dataframe(wdf, use_container_width=True, hide_index=True)
         with wc2:
@@ -550,15 +804,15 @@ with tab1:
                 orientation="h",
                 text="Strains",
                 title=f"KEGG KO Presence ({st.session_state['wake_total_strains']} Complete Genomes)",
-                color_discrete_sequence=["#14b8a6", "#38bdf8", "#818cf8", "#f59e0b", "#ec4899"],
+                color_discrete_sequence=["#1e3a8a", "#1d4ed8", "#2563eb", "#0284c7", "#0369a1"],
             )
             fig_cons.update_layout(
-                paper_bgcolor="rgba(0,0,0,0)",
-                plot_bgcolor="rgba(15,25,42,0.45)",
-                font_color="#e2e8f0",
+                paper_bgcolor="rgba(255,255,255,0.78)",
+                plot_bgcolor="rgba(248,250,252,0.85)",
+                font=dict(family="IBM Plex Sans, sans-serif", color="#0f172a"),
                 height=380,
-                margin=dict(l=10, r=10, t=40, b=10),
-                xaxis=dict(range=[0, 114], gridcolor="rgba(148,163,184,0.15)"),
+                margin=dict(l=12, r=12, t=42, b=12),
+                xaxis=dict(range=[0, 114], gridcolor="rgba(148,163,184,0.3)"),
             )
             st.plotly_chart(fig_cons, use_container_width=True)
 
@@ -567,9 +821,9 @@ with tab1:
 # TAB 2: MATRIX DIFF & ALIGNMENT (COVERAGE, GAPS & TRUNCATION GUARD)
 # ==============================================================================
 with tab2:
-    st.markdown("#### Multi-Sequence Pairwise Alignment & Telemetry")
+    st.markdown("#### MULTI-SEQUENCE PAIRWISE ALIGNMENT & TELEMETRY")
     st.caption(
-        "Reports percentage identity alongside **alignment mode, full vs. compared length, truncation status, aligned columns, gaps, and full-length query/subject coverage**. "
+        "Reports percentage identity alongside alignment mode, full vs. compared length, truncation status, aligned columns, gaps, and full-length query/subject coverage. "
         "For whole-genome bacterial or phage taxonomy, use dedicated ANI (FastANI) or VIRIDIC tools."
     )
 
@@ -581,11 +835,11 @@ with tab2:
     records_to_align = []
     if mode_align == "Fetch NCBI Accessions":
         acc_str = st.text_input(
-            "Enter 2–5 comma-separated GenBank accessions",
+            "Enter 2-5 comma-separated GenBank accessions",
             value="QB273229, QB273228, QB369010",
             help="Sequences longer than the Length Cap are explicitly flagged as TRUNCATED (prefix-only).",
         )
-        if st.button("Fetch & Align Accessions", type="primary"):
+        if st.button("FETCH & ALIGN ACCESSIONS", type="primary"):
             accs = [a.strip() for a in acc_str.split(",") if a.strip()][:5]
             if len(accs) < 2:
                 st.warning("Enter at least 2 accessions separated by commas.")
@@ -599,11 +853,11 @@ with tab2:
                             st.error(f"Could not fetch accession: `{a}`")
     else:
         fasta_raw = st.text_area(
-            "Paste 2–5 FASTA sequences",
+            "Paste 2-5 FASTA sequences",
             height=170,
             value=">M13_pVIII_WT\nAEGDDPAKAAFNSLQASATEYIGYAWAMVVVIVGATIGIKLFKKFTSKAS\n>M13_pVIII_RGD4C\nACDCRGDCFCGGGGGAEGDDPAKAAFNSLQASATEYIGYAWAMVVVIVGATIGIKLFKKFTSKAS",
         )
-        if st.button("Align Custom FASTA", type="primary"):
+        if st.button("ALIGN CUSTOM FASTA", type="primary"):
             cur_id, cur_seq = None, []
             for line in fasta_raw.splitlines():
                 line = line.strip()
@@ -639,29 +893,34 @@ with tab2:
         pdf = st.session_state["align_pairs"]
         if (pdf["Truncated"] != "No").any():
             st.warning(
-                "**TRUNCATION WARNING:** One or more sequences exceeded the browser length cap and were aligned on their "
-                f"leading prefix (`{int(max_bp)} bp/aa`) only. Do NOT report this as whole-genome identity."
+                "TRUNCATION WARNING: One or more sequences exceeded the browser length cap and were aligned on their "
+                f"leading prefix ({int(max_bp)} bp/aa) only. Do NOT report this as whole-genome identity."
             )
         if (pdf["Identity_%"] == 100.0).any():
-            st.info("**Duplicate Check:** At least one pair showed 100.0% identity—verify whether the GenBank entries are duplicate submissions or identical isolates.")
+            st.info("DUPLICATE CHECK: At least one pair showed 100.0% identity — verify whether the GenBank entries are duplicate submissions or identical isolates.")
 
         am1, am2 = st.columns([1, 1.25])
         with am1:
-            st.markdown("**Pairwise Identity Matrix (%)**")
+            st.markdown("**PAIRWISE IDENTITY MATRIX (%)**")
             st.dataframe(st.session_state["align_matrix"], use_container_width=True)
             fig_hm = px.imshow(
                 st.session_state["align_matrix"],
                 text_auto=True,
-                color_continuous_scale="Teal",
+                color_continuous_scale="Blues",
                 zmin=0,
                 zmax=100,
                 title="Pairwise Identity Heatmap (%)",
             )
-            fig_hm.update_layout(paper_bgcolor="rgba(0,0,0,0)", font_color="#e2e8f0", height=320, margin=dict(l=10, r=10, t=40, b=10))
+            fig_hm.update_layout(
+                paper_bgcolor="rgba(255,255,255,0.78)",
+                font=dict(family="IBM Plex Sans, sans-serif", color="#0f172a"),
+                height=320,
+                margin=dict(l=10, r=10, t=40, b=10),
+            )
             st.plotly_chart(fig_hm, use_container_width=True)
 
         with am2:
-            st.markdown("**Alignment Telemetry (Coverage, Gaps & Completeness)**")
+            st.markdown("**ALIGNMENT TELEMETRY (COVERAGE, GAPS & COMPLETENESS)**")
             st.dataframe(
                 pdf[[
                     "Seq_A", "Seq_B", "Mode", "Full_Len_A", "Full_Len_B",
@@ -672,7 +931,7 @@ with tab2:
                 hide_index=True,
             )
             for _, row in pdf.iterrows():
-                with st.expander(f"{row['Seq_A']} vs {row['Seq_B']} — {row['Identity_%']}% ID | Full Cov: {row['Query_Cov_Full_%']}% / {row['Subject_Cov_Full_%']}%"):
+                with st.expander(f"{row['Seq_A']} vs {row['Seq_B']} | {row['Identity_%']}% ID | Full Cov: {row['Query_Cov_Full_%']}% / {row['Subject_Cov_Full_%']}%"):
                     st.code(row["Preview"], language="text")
 
 
@@ -680,26 +939,26 @@ with tab2:
 # TAB 3: EVIDENCE-AWARE PHAGE SAFETY & MODULE SCREEN
 # ==============================================================================
 with tab3:
-    st.markdown("#### Bacteriophage Preliminary GenBank Screen (Evidence-Aware)")
+    st.markdown("#### BACTERIOPHAGE PRELIMINARY GENBANK SCREEN (EVIDENCE-AWARE)")
     st.caption(
         "Screens GenBank CDS product text for candidate lysogeny, toxin/virulence, AMR, lysis, and tail-fiber annotations. "
-        "**Important:** Absence of keyword hits does NOT prove an obligately lytic or safe phage—always confirm with Pharokka, CheckV, CARD, and VFDB."
+        "Important: Absence of keyword hits does NOT prove an obligately lytic or safe phage — always confirm with Pharokka, CheckV, CARD, and VFDB."
     )
     col_ph1, col_ph2 = st.columns([1, 1.45])
 
     with col_ph1:
-        st.markdown("**1. Discover Complete Phages in GenBank**")
+        st.markdown("**1. DISCOVER COMPLETE PHAGES IN GENBANK**")
         host_kw = st.text_input("Target Host Genus", value="Pseudomonas")
-        if st.button("Search GenBank Phages", use_container_width=True):
+        if st.button("SEARCH GENBANK PHAGES", use_container_width=True):
             with st.spinner(f"Mining complete {host_kw} phages from NCBI GenBank..."):
                 st.session_state["phage_search_df"] = cached_phage_search(host_kw, st.session_state["ncbi_email"])
         if not st.session_state["phage_search_df"].empty:
             st.dataframe(st.session_state["phage_search_df"], use_container_width=True, hide_index=True, height=300)
 
     with col_ph2:
-        st.markdown("**2. Run Preliminary GenBank CDS Screen**")
+        st.markdown("**2. RUN PRELIMINARY GENBANK CDS SCREEN**")
         acc_in = st.text_input("GenBank Phage Accession", value="PX753235")
-        if st.button("Run Preliminary Safety & Module Screen", type="primary", use_container_width=True):
+        if st.button("RUN SAFETY & MODULE SCREEN", type="primary", use_container_width=True):
             with st.spinner(f"Downloading & auditing GenBank CDS features for {acc_in}..."):
                 try:
                     st.session_state["phage_scan"] = cached_phage_scan(acc_in, st.session_state["ncbi_email"])
@@ -739,22 +998,21 @@ with tab3:
                 st.info(ps["classification"])
 
             if not ps["flagged_df"].empty:
-                st.markdown("**Flagged GenBank Features (Traceable Coordinates & Protein IDs)**")
+                st.markdown("**FLAGGED GENBANK FEATURES (TRACEABLE COORDINATES & PROTEIN IDS)**")
                 st.dataframe(ps["flagged_df"], use_container_width=True, hide_index=True)
 
-            # Linear Genome Map
             mdf = ps["modules_df"]
             annotated = mdf[mdf["Category"] != "Hypothetical / Other"]
             if not annotated.empty:
                 color_map = {
-                    "Structural / Capsid": "#38bdf8",
-                    "Tail Fiber / RBP": "#818cf8",
-                    "Depolymerase": "#c084fc",
-                    "Lysis Cassette": "#f59e0b",
-                    "DNA Replication / Packaging": "#14b8a6",
-                    "Safety Flag — Lysogeny Keyword": "#ef4444",
-                    "Safety Flag — Toxin/Virulence Keyword": "#dc2626",
-                    "Safety Flag — AMR Keyword": "#f97316",
+                    "Structural / Capsid": "#1d4ed8",
+                    "Tail Fiber / RBP": "#4f46e5",
+                    "Depolymerase": "#7c3aed",
+                    "Lysis Cassette": "#d97706",
+                    "DNA Replication / Packaging": "#0284c7",
+                    "Safety Flag — Lysogeny Keyword": "#dc2626",
+                    "Safety Flag — Toxin/Virulence Keyword": "#b91c1c",
+                    "Safety Flag — AMR Keyword": "#ea580c",
                 }
                 fig_gen = go.Figure()
                 for cat, grp in annotated.groupby("Category"):
@@ -765,24 +1023,24 @@ with tab3:
                         orientation="h",
                         name=cat,
                         marker_color=color_map.get(cat, "#64748b"),
-                        hovertext=grp["Product"] + " [" + grp["Protein_ID"] + "] (" + grp["Start_bp"].astype(str) + "–" + grp["End_bp"].astype(str) + " bp)",
+                        hovertext=grp["Product"] + " [" + grp["Protein_ID"] + "] (" + grp["Start_bp"].astype(str) + "-" + grp["End_bp"].astype(str) + " bp)",
                         hoverinfo="text+name",
                     ))
                 fig_gen.update_layout(
                     barmode="overlay",
                     title="Annotated GenBank Features Map (Excluding Hypothetical CDS)",
-                    paper_bgcolor="rgba(0,0,0,0)",
-                    plot_bgcolor="rgba(15,25,42,0.45)",
-                    font_color="#e2e8f0",
-                    height=225,
-                    margin=dict(l=10, r=10, t=40, b=20),
+                    paper_bgcolor="rgba(255,255,255,0.78)",
+                    plot_bgcolor="rgba(248,250,252,0.85)",
+                    font=dict(family="IBM Plex Sans, sans-serif", color="#0f172a"),
+                    height=230,
+                    margin=dict(l=12, r=12, t=42, b=20),
                     xaxis_title="Genome Coordinate (bp)",
                     yaxis=dict(showticklabels=False),
-                    legend=dict(orientation="h", y=-0.38),
+                    legend=dict(orientation="h", y=-0.4),
                 )
                 st.plotly_chart(fig_gen, use_container_width=True)
 
-            with st.expander("View All Annotated Features & Candidate Functional Assets"):
+            with st.expander("VIEW ALL ANNOTATED FEATURES & CANDIDATE FUNCTIONAL ASSETS"):
                 st.write(f"**Lysis-Associated ({len(ps['useful']['lysis_endolysin'])}):** {', '.join(ps['useful']['lysis_endolysin'][:8]) or 'None annotated'}")
                 st.write(f"**Tail Fibers / RBPs ({len(ps['useful']['tail_fiber_rbp'])}):** {', '.join(ps['useful']['tail_fiber_rbp'][:8]) or 'None annotated'}")
                 st.write(f"**Depolymerases ({len(ps['useful']['depolymerase'])}):** {', '.join(ps['useful']['depolymerase'][:8]) or 'None annotated'}")
@@ -793,9 +1051,9 @@ with tab3:
 # TAB 4: CANCER-PHAGE SANDBOX (LENGTH RECONCILIATION & STERIC GUARD)
 # ==============================================================================
 with tab4:
-    st.markdown("#### Cancer-Phage Peptide & M13 Chimeric Vector Sandbox (`In Silico` Exploratory)")
+    st.markdown("#### CANCER-PHAGE PEPTIDE & M13 CHIMERIC VECTOR SANDBOX (IN SILICO EXPLORATORY)")
     st.caption(
-        "Computes theoretical biophysical properties on the **mature cleaved coat protein** while exporting full cloning DNA (optional periplasmic signal leader + stop codon). "
+        "Computes theoretical biophysical properties on the mature cleaved coat protein while exporting full cloning DNA (optional periplasmic signal leader + stop codon). "
         "Computational properties do NOT establish phage assembly, display compatibility, or tumor specificity."
     )
 
@@ -810,18 +1068,17 @@ with tab4:
     inc_sig = fc5.checkbox("Include Periplasmic Signal Leader in Cloning DNA", value=True)
     prov_text = preset_info["provenance"] if custom_pep.strip().upper() == preset_info["seq"] else "Custom user-entered peptide (verify literature provenance)."
 
-    if st.button("Synthesize In Silico Chimeric Construct", type="primary"):
+    if st.button("SYNTHESIZE IN SILICO CHIMERIC CONSTRUCT", type="primary"):
         st.session_state["fusion_result"] = be.engineer_cancer_phage_fusion(
             scaffold_choice, custom_pep, be.LINKERS[linker_choice], include_signal=inc_sig, peptide_provenance=prov_text
         )
 
     fr = st.session_state["fusion_result"]
     if fr:
-        # Steric Display Warning
         if "HIGH RISK" in fr["display_risk_level"]:
-            st.warning(f"**Display Feasibility — {fr['display_risk_level']}:** {fr['display_feasibility']}")
+            st.warning(f"DISPLAY FEASIBILITY — {fr['display_risk_level']}: {fr['display_feasibility']}")
         else:
-            st.info(f"**Display Feasibility — {fr['display_risk_level']}:** {fr['display_feasibility']}")
+            st.info(f"DISPLAY FEASIBILITY — {fr['display_risk_level']}: {fr['display_feasibility']}")
 
         m1, m2, m3, m4 = st.columns(4)
         m1.markdown(
@@ -839,13 +1096,13 @@ with tab4:
         m3.markdown(
             f'<div class="metric-card"><div class="metric-label">Instability Index</div>'
             f'<div class="metric-value">{fr["instability_index"]}</div>'
-            f'<div class="metric-sub">{fr["stability_label"]} • GRAVY: {fr["gravy"]}</div></div>',
+            f'<div class="metric-sub">{fr["stability_label"]} | GRAVY: {fr["gravy"]}</div></div>',
             unsafe_allow_html=True,
         )
         m4.markdown(
             f'<div class="metric-card"><div class="metric-label">Cloning DNA Total</div>'
             f'<div class="metric-value">{fr["dna_length_bp"]} bp</div>'
-            f'<div class="metric-sub">GC: {fr["dna_gc_percent"]}% • Signal: {fr["signal_bp"]} bp</div></div>',
+            f'<div class="metric-sub">GC: {fr["dna_gc_percent"]}% | Signal: {fr["signal_bp"]} bp</div></div>',
             unsafe_allow_html=True,
         )
 
@@ -858,10 +1115,10 @@ with tab4:
 
         sc1, sc2 = st.columns(2)
         with sc1:
-            st.markdown("**Mature Chimeric Coat Protein (AlphaFold / ColabFold Ready)**")
+            st.markdown("**MATURE CHIMERIC COAT PROTEIN (ALPHAFOLD / COLABFOLD READY)**")
             st.code(fr["colabfold_fasta"], language="text")
         with sc2:
-            st.markdown("**E. coli Codon-Optimized Cloning DNA (Includes Signal Leader if Checked + TAA Stop)**")
+            st.markdown("**E. COLI CODON-OPTIMIZED CLONING DNA (SIGNAL LEADER + TAA STOP)**")
             st.code(fr["dna_fasta"], language="text")
 
 
@@ -869,10 +1126,10 @@ with tab4:
 # TAB 5: PRIMER3 PCR DESIGNER
 # ==============================================================================
 with tab5:
-    st.markdown("#### Primer3 GC-Optimized PCR Designer")
+    st.markdown("#### PRIMER3 GC-OPTIMIZED PCR DESIGNER")
     st.caption(
-        "Fetches any KEGG bacterial locus (e.g., `pae:PA4463` *hpf*, `pae:PA4943` *hflX*, `pae:PA1183` *dctA*, `pae:PA5302` *dadX*, `pae:PA5304` *dadA*) "
-        "or uses custom/engineered DNA. **Mandatory check:** Verify genome-wide specificity on NCBI Primer-BLAST before ordering."
+        "Fetches any KEGG bacterial locus (e.g., `pae:PA4463` hpf, `pae:PA4943` hflX, `pae:PA1183` dctA, `pae:PA5302` dadX, `pae:PA5304` dadA) "
+        "or uses custom/engineered DNA. Mandatory check: verify genome-wide specificity on NCBI Primer-BLAST before ordering."
     )
 
     pmode = st.radio("DNA Template Source", ["KEGG Gene Locus", "Paste Custom DNA (or Fusion DNA)"], horizontal=True)
@@ -887,10 +1144,10 @@ with tab5:
         seq_id = pcol1.text_input("Target Name", value="OPUS_Custom_Target")
         custom_dna = st.text_area("Paste DNA Template (>=120 bp)", value=default_dna, height=120)
 
-    opt_tm = pcol2.number_input("Optimal Tm (°C)", min_value=52.0, max_value=68.0, value=62.0, step=0.5)
+    opt_tm = pcol2.number_input("Optimal Tm (C)", min_value=52.0, max_value=68.0, value=62.0, step=0.5)
     max_amp = pcol3.number_input("Max Amplicon (bp)", min_value=150, max_value=1200, value=380, step=20)
 
-    if st.button("Design PCR Primers", type="primary"):
+    if st.button("DESIGN PCR PRIMERS", type="primary"):
         with st.spinner("Designing GC-balanced primers via Primer3..."):
             try:
                 dna_template = be.fetch_kegg_ntseq(kegg_locus) if pmode == "KEGG Gene Locus" else custom_dna
@@ -907,8 +1164,8 @@ with tab5:
         st.caption("Verify off-target binding on [NCBI Primer-BLAST](https://www.ncbi.nlm.nih.gov/tools/primer-blast/) before wet-lab synthesis.")
 
 st.markdown(
-    f'<div style="text-align:center; color:#64748b; font-size:0.78rem; margin-top:26px;">'
-    f'OPUS {be.OPUS_VERSION} • Verified Provenance Edition • NCBI Datasets v2 • Entrez GenBank • BacDive v2 • KEGG REST • Primer3'
+    f'<div style="text-align:center; color:#475569; font-family:\'Chakra Petch\',sans-serif; font-size:0.76rem; letter-spacing:0.6px; margin-top:26px; text-transform:uppercase;">'
+    f'OPUS {be.OPUS_VERSION} &bull; Verified Provenance Edition &bull; NCBI Datasets v2 &bull; Entrez GenBank &bull; BacDive v2 &bull; KEGG REST &bull; Primer3'
     f'</div>',
     unsafe_allow_html=True,
 )
