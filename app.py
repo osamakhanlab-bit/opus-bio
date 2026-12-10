@@ -1,5 +1,4 @@
 import datetime
-import re
 import pandas as pd
 import plotly.express as px
 import plotly.graph_objects as go
@@ -15,205 +14,20 @@ st.set_page_config(
     initial_sidebar_state="expanded",
 )
 
-
 # ------------------------------------------------------------------------------
-# UNIFIED 60FPS BACKGROUND: METABOLIC NETWORK + RIBOSOME RESCUE + SEQUENCE SCAN
+# CLEANROOM GLASS + CHAKRA PETCH + UNIFIED GPU-ANIMATED SVG BACKGROUND
 # ------------------------------------------------------------------------------
-def _minify_html(raw: str) -> str:
-    """Collapse newlines and extra whitespace so Streamlit Markdown never breaks inline SVG."""
-    return re.sub(r"\s+", " ", raw).strip()
-
-
-def _build_unified_scene_svg() -> str:
-    seq_tracks = [
-        "ATGCGCTACCCGATTCCCGAGCTGACCGTACGTTGGCAATCGATGCTAGCCGATTCGGAACCTGATCGTACGATGCGCTACCCGATTCCCGAGCTGACCGTACGTTGGCAATCGATGCTAGCCGATTCGGAACCTGATCGTACG",
-        "ATGCGCTACCCGATTCCGGAGCTGACCGTACGTTGGCAATCAATGCTAGCCGATTCGGAACCTGATCGTACGATGCGCTACCCGATTCCGGAGCTGACCGTACGTTGGCAATCAATGCTAGCCGATTCGGAACCTGATCGTACG",
-        "ATGCGCTACCCGAATCCCGAGCTGACCGTACGTTGGCGATCGATGCTAGCCGATTCGGAACCTGATCGTACGATGCGCTACCCGAATCCCGAGCTGACCGTACGTTGGCGATCGATGCTAGCCGATTCGGAACCTGATCGTACG",
-        "ATGCGCTACCCGATTCCCGAGCTGACCGTACGATGGCAATCGATGCTAGCCGGTTCGGAACCTGATCGTACGATGCGCTACCCGATTCCCGAGCTGACCGTACGATGGCAATCGATGCTAGCCGGTTCGGAACCTGATCGTACG",
-    ]
-    seq_svg_parts = []
-    for idx, seq in enumerate(seq_tracks):
-        y = 638 + idx * 32
-        op = "0.62" if idx == 0 else "0.42"
-        cls = "seq-drift-a" if idx % 2 == 0 else "seq-drift-b"
-        seq_svg_parts.append(
-            f'<text x="275" y="{y}" font-family="JetBrains Mono, monospace" font-size="13.5" '
-            f'font-weight="600" letter-spacing="3.5" fill="#1d4ed8" fill-opacity="{op}" class="{cls}">{seq}</text>'
-        )
-    seq_svg = "".join(seq_svg_parts)
-
-    raw_svg = f"""
-    <svg viewBox="0 0 1440 820" xmlns="http://www.w3.org/2000/svg" preserveAspectRatio="xMidYMid slice" width="100%" height="100%">
-      <defs>
-        <linearGradient id="ribo50Grad" x1="0%" y1="0%" x2="100%" y2="100%">
-          <stop offset="0%" stop-color="#dbeafe" stop-opacity="0.88" />
-          <stop offset="100%" stop-color="#93c5fd" stop-opacity="0.68" />
-        </linearGradient>
-        <linearGradient id="ribo30Grad" x1="0%" y1="0%" x2="100%" y2="100%">
-          <stop offset="0%" stop-color="#e0f2fe" stop-opacity="0.88" />
-          <stop offset="100%" stop-color="#7dd3fc" stop-opacity="0.65" />
-        </linearGradient>
-        <linearGradient id="scanFill" x1="0%" y1="0%" x2="0%" y2="100%">
-          <stop offset="0%" stop-color="#3b82f6" stop-opacity="0.22" />
-          <stop offset="100%" stop-color="#0ea5e9" stop-opacity="0.10" />
-        </linearGradient>
-      </defs>
-
-      <!-- ================================================================== -->
-      <!-- ZONE 1: WAKE-AND-LYSE METABOLIC NETWORK (LEFT / UPPER-CENTER)      -->
-      <!-- ================================================================== -->
-      <g stroke="#3b82f6" stroke-opacity="0.34" stroke-width="2" fill="none">
-        <line x1="330" y1="168" x2="495" y2="148" />
-        <line x1="495" y1="148" x2="675" y2="258" />
-        <line x1="315" y1="300" x2="495" y2="282" />
-        <line x1="495" y1="282" x2="675" y2="258" />
-        <line x1="330" y1="432" x2="505" y2="404" />
-        <line x1="505" y1="404" x2="495" y2="282" />
-        <line x1="505" y1="404" x2="675" y2="258" />
-        <line x1="410" y1="518" x2="580" y2="482" />
-        <line x1="580" y1="482" x2="675" y2="258" />
-        <!-- Bridge from TCA Flux into Ribosome Awakening Axis -->
-        <path d="M 675,258 C 755,258 800,268 875,268" stroke-dasharray="5 5" stroke-opacity="0.48" />
-        <path d="M 675,258 C 770,320 840,390 950,400" stroke-dasharray="5 5" stroke-opacity="0.42" />
-      </g>
-
-      <!-- Flowing Metabolite Flux Packets -->
-      <g stroke="#0284c7" stroke-opacity="0.88" stroke-width="3.2" stroke-linecap="round" stroke-dasharray="18 190" fill="none" class="meta-flux-fast">
-        <line x1="330" y1="168" x2="495" y2="148" />
-        <line x1="495" y1="148" x2="675" y2="258" />
-        <line x1="315" y1="300" x2="495" y2="282" />
-        <line x1="495" y1="282" x2="675" y2="258" />
-        <line x1="330" y1="432" x2="505" y2="404" />
-        <line x1="505" y1="404" x2="675" y2="258" />
-        <line x1="410" y1="518" x2="580" y2="482" />
-        <line x1="580" y1="482" x2="675" y2="258" />
-      </g>
-      <g stroke="#1d4ed8" stroke-opacity="0.82" stroke-width="2.8" stroke-linecap="round" stroke-dasharray="16 210" fill="none" class="meta-flux-slow">
-        <path d="M 675,258 C 755,258 800,268 875,268" />
-        <path d="M 675,258 C 770,320 840,390 950,400" />
-      </g>
-
-      <!-- Metabolic Pathway Nodes -->
-      <g font-family="JetBrains Mono, monospace" font-size="11" font-weight="600" fill="#1e3a8a" fill-opacity="0.78">
-        <circle cx="330" cy="168" r="14" fill="none" stroke="#2563eb" stroke-width="1.4" class="wake-ring-a" />
-        <circle cx="330" cy="168" r="7" fill="#ffffff" stroke="#1d4ed8" stroke-width="2.4" />
-        <text x="344" y="172">FUMARATE</text>
-
-        <circle cx="495" cy="148" r="6.5" fill="#ffffff" stroke="#0284c7" stroke-width="2.2" />
-        <text x="508" y="152">dctA</text>
-
-        <circle cx="315" cy="300" r="14" fill="none" stroke="#2563eb" stroke-width="1.4" class="wake-ring-b" />
-        <circle cx="315" cy="300" r="7" fill="#ffffff" stroke="#1d4ed8" stroke-width="2.4" />
-        <text x="329" y="304">PYRUVATE</text>
-
-        <circle cx="495" cy="282" r="6.5" fill="#ffffff" stroke="#0284c7" stroke-width="2.2" />
-        <text x="508" y="286">aceE</text>
-
-        <circle cx="330" cy="432" r="14" fill="none" stroke="#2563eb" stroke-width="1.4" class="wake-ring-a" />
-        <circle cx="330" cy="432" r="7" fill="#ffffff" stroke="#1d4ed8" stroke-width="2.4" />
-        <text x="344" y="436">L-ALANINE</text>
-
-        <circle cx="505" cy="404" r="6.5" fill="#ffffff" stroke="#0284c7" stroke-width="2.2" />
-        <text x="518" y="408">dadX/A</text>
-
-        <circle cx="410" cy="518" r="6.5" fill="#ffffff" stroke="#3b82f6" stroke-width="2.2" />
-        <text x="423" y="522">D-MANNITOL</text>
-
-        <circle cx="580" cy="482" r="6.5" fill="#ffffff" stroke="#0284c7" stroke-width="2.2" />
-        <text x="593" y="486">mtlK/D</text>
-
-        <!-- Central TCA Hub -->
-        <circle cx="675" cy="258" r="20" fill="none" stroke="#1d4ed8" stroke-width="1.8" class="wake-ring-b" />
-        <circle cx="675" cy="258" r="10.5" fill="#dbeafe" stroke="#1e3a8a" stroke-width="2.8" />
-        <text x="692" y="252">TCA FLUX</text>
-        <text x="692" y="266" font-size="9.5" fill="#0284c7">PMF + ATP</text>
-      </g>
-
-      <!-- ================================================================== -->
-      <!-- ZONE 2: RIBOSOME HIBERNATION (100S/hpf) & hflX -> 70S TRANSLATION  -->
-      <!-- ================================================================== -->
-      <g>
-        <!-- Top-Right: Hibernating 100S Ribosome Dimer (preserved by HPF, split by HflX) -->
-        <g class="dimer-left">
-          <ellipse cx="965" cy="205" rx="34" ry="26" fill="url(#ribo50Grad)" stroke="#1e40af" stroke-width="2.2" />
-          <ellipse cx="965" cy="236" rx="26" ry="15" fill="url(#ribo30Grad)" stroke="#0284c7" stroke-width="2" />
-        </g>
-        <g class="dimer-right">
-          <ellipse cx="1055" cy="205" rx="34" ry="26" fill="url(#ribo50Grad)" stroke="#1e40af" stroke-width="2.2" />
-          <ellipse cx="1055" cy="236" rx="26" ry="15" fill="url(#ribo30Grad)" stroke="#0284c7" stroke-width="2" />
-        </g>
-        <!-- HPF preservation bridge + HflX GTPase rescue pulse -->
-        <rect x="996" y="226" width="28" height="16" rx="5" fill="#eff6ff" stroke="#1d4ed8" stroke-width="1.6" />
-        <circle cx="1010" cy="234" r="16" fill="none" stroke="#0284c7" stroke-width="2" class="hflx-pulse" />
-        <text x="1010" y="237" text-anchor="middle" font-family="JetBrains Mono, monospace" font-size="9" font-weight="700" fill="#1e3a8a">hpf</text>
-        <text x="1010" y="164" text-anchor="middle" font-family="JetBrains Mono, monospace" font-size="11" font-weight="600" fill="#1e3a8a" fill-opacity="0.78">100S DORMANT DIMER</text>
-
-        <!-- HflX Splitting Node & Transition Arrow -->
-        <circle cx="890" cy="268" r="15" fill="none" stroke="#0284c7" stroke-width="1.6" class="wake-ring-a" />
-        <circle cx="890" cy="268" r="8.5" fill="#e0f2fe" stroke="#0284c7" stroke-width="2.4" />
-        <text x="890" y="294" text-anchor="middle" font-family="JetBrains Mono, monospace" font-size="10.5" font-weight="700" fill="#0369a1">hflX GTPase</text>
-
-        <path d="M 1010,262 C 1010,305 1065,320 1125,342" fill="none" stroke="#1d4ed8" stroke-opacity="0.55" stroke-width="2.2" stroke-dasharray="6 5" class="meta-flux-fast" />
-
-        <!-- Center-Right: Active Translating 70S Ribosome (50S + 30S + mRNA + Nascent Peptide) -->
-        <g transform="translate(1155, 410)">
-          <!-- Sliding mRNA template strand -->
-          <line x1="-175" y1="28" x2="185" y2="28" stroke="#1d4ed8" stroke-opacity="0.55" stroke-width="3" stroke-dasharray="10 6" class="mrna-slide" />
-          <text x="-172" y="18" font-family="JetBrains Mono, monospace" font-size="10" font-weight="700" fill="#1d4ed8" fill-opacity="0.72">5&apos; mRNA</text>
-          <text x="148" y="18" font-family="JetBrains Mono, monospace" font-size="10" font-weight="700" fill="#1d4ed8" fill-opacity="0.72">3&apos;</text>
-
-          <!-- Emerging Nascent Polypeptide Chain from 50S exit tunnel -->
-          <g class="peptide-wave">
-            <path d="M 0,-56 C -16,-78 18,-96 4,-118 C -10,-138 14,-154 2,-172" fill="none" stroke="#0284c7" stroke-width="2.4" stroke-opacity="0.75" />
-            <circle cx="-4" cy="-76" r="5" fill="#38bdf8" stroke="#1e3a8a" stroke-width="1.5" />
-            <circle cx="9" cy="-98" r="5" fill="#60a5fa" stroke="#1e3a8a" stroke-width="1.5" />
-            <circle cx="3" cy="-120" r="5" fill="#38bdf8" stroke="#1e3a8a" stroke-width="1.5" />
-            <circle cx="-4" cy="-142" r="5" fill="#60a5fa" stroke="#1e3a8a" stroke-width="1.5" />
-            <circle cx="4" cy="-164" r="5" fill="#2563eb" stroke="#1e3a8a" stroke-width="1.5" />
-          </g>
-
-          <!-- 50S Large Subunit -->
-          <g class="ribo-50s">
-            <path d="M -68,14 C -74,-42 -36,-66 0,-66 C 38,-66 74,-40 68,14 C 52,24 -52,24 -68,14 Z" fill="url(#ribo50Grad)" stroke="#1e3a8a" stroke-width="2.6" />
-            <text x="0" y="-14" text-anchor="middle" font-family="Chakra Petch, sans-serif" font-size="15" font-weight="700" fill="#1e3a8a" fill-opacity="0.82">50S</text>
-          </g>
-
-          <!-- 30S Small Subunit -->
-          <g class="ribo-30s">
-            <path d="M -54,32 C -58,64 -26,74 0,74 C 28,74 58,64 54,32 C 34,26 -34,26 -54,32 Z" fill="url(#ribo30Grad)" stroke="#0284c7" stroke-width="2.4" />
-            <text x="0" y="56" text-anchor="middle" font-family="Chakra Petch, sans-serif" font-size="13" font-weight="700" fill="#0369a1" fill-opacity="0.85">30S</text>
-          </g>
-
-          <text x="0" y="98" text-anchor="middle" font-family="JetBrains Mono, monospace" font-size="11" font-weight="700" fill="#1e3a8a" fill-opacity="0.8">ACTIVE 70S TRANSLATION</text>
-        </g>
-      </g>
-
-      <!-- ================================================================== -->
-      <!-- ZONE 3: LIVE SEQUENCE ALIGNMENT & CONSERVED MOTIF SCANNER (BOTTOM) -->
-      <!-- ================================================================== -->
-      <g>
-        <line x1="270" y1="606" x2="1395" y2="606" stroke="#94a3b8" stroke-opacity="0.45" stroke-width="1.2" />
-        <line x1="270" y1="752" x2="1395" y2="752" stroke="#94a3b8" stroke-opacity="0.45" stroke-width="1.2" />
-
-        <!-- Sweeping Motif / Primer Scanner Window -->
-        <g class="motif-scanner">
-          <rect x="420" y="612" width="185" height="134" rx="8" fill="url(#scanFill)" stroke="#1d4ed8" stroke-opacity="0.68" stroke-width="2" />
-          <line x1="420" y1="606" x2="605" y2="606" stroke="#0284c7" stroke-width="3.2" />
-          <text x="428" y="600" font-family="JetBrains Mono, monospace" font-size="10" font-weight="700" fill="#1e3a8a">CONSERVED MOTIF SCAN</text>
-        </g>
-
-        {seq_svg}
-      </g>
-    </svg>
-    """
-    return _minify_html(raw_svg)
-
-
-CLEANROOM_STYLE = """
+CLEANROOM_CSS = """
 <style>
 @import url('https://fonts.googleapis.com/css2?family=Chakra+Petch:wght@500;600;700&family=IBM+Plex+Sans:wght@400;500;600&family=JetBrains+Mono:wght@400;500;600&display=swap');
 
-html, body, [class*="css"] {
+html, body {
+    background-color: #edf2f7 !important;
+    font-family: 'IBM Plex Sans', sans-serif;
+    color: #0f172a;
+}
+
+[class*="css"] {
     font-family: 'IBM Plex Sans', sans-serif;
     color: #0f172a;
 }
@@ -227,14 +41,13 @@ code, pre {
     font-family: 'JetBrains Mono', monospace !important;
 }
 
-/* Sterile platinum cleanroom base with subtle lab coordinate micro-grid */
 .stApp {
-    background-color: #edf2f7;
+    background-color: transparent !important;
     background-image:
-        radial-gradient(circle at 82% 16%, rgba(59, 130, 246, 0.13) 0%, transparent 42%),
-        radial-gradient(circle at 18% 85%, rgba(14, 165, 233, 0.09) 0%, transparent 44%),
-        linear-gradient(to right, rgba(148, 163, 184, 0.11) 1px, transparent 1px),
-        linear-gradient(to bottom, rgba(148, 163, 184, 0.11) 1px, transparent 1px);
+        radial-gradient(circle at 82% 16%, rgba(59, 130, 246, 0.11) 0%, transparent 42%),
+        radial-gradient(circle at 18% 85%, rgba(14, 165, 233, 0.08) 0%, transparent 44%),
+        linear-gradient(to right, rgba(148, 163, 184, 0.10) 1px, transparent 1px),
+        linear-gradient(to bottom, rgba(148, 163, 184, 0.10) 1px, transparent 1px);
     background-size: 100% 100%, 100% 100%, 36px 36px, 36px 36px;
     background-attachment: fixed;
 }
@@ -245,157 +58,70 @@ code, pre {
     background: transparent !important;
 }
 
-[data-testid="stMainBlockContainer"] {
+[data-testid="stAppViewContainer"] {
     position: relative;
     z-index: 2;
 }
 
 section[data-testid="stSidebar"] {
-    background: rgba(248, 250, 252, 0.85) !important;
+    background: rgba(248, 250, 252, 0.86) !important;
     backdrop-filter: blur(18px);
     -webkit-backdrop-filter: blur(18px);
     border-right: 1px solid rgba(148, 163, 184, 0.35);
     z-index: 3;
 }
 
-/* ============================================================================
-   UNIFIED METABOLIC + RIBOSOME + SEQUENCE STAGE (PURE GPU CSS — ZERO LAG)
-   ============================================================================ */
-.opus-unified-stage {
+/* Unified GPU-Animated Background (Zero Iframe, Zero Reruns/Hangs) */
+#opus-bg-layer {
     position: fixed;
     inset: 0;
     z-index: 0;
     pointer-events: none;
     overflow: hidden;
-    opacity: 0.60;
+    opacity: 0.42;
 }
-
-/* Zone 1: Metabolic Flux & Awakening Rings */
-.meta-flux-fast {
-    animation: fluxRunFast 3.0s linear infinite;
+#opus-bg-layer svg {
+    width: 100vw;
+    height: 100vh;
 }
-.meta-flux-slow {
-    animation: fluxRunSlow 4.2s linear infinite;
+@keyframes opusDashFlow {
+    from { stroke-dashoffset: 120; }
+    to { stroke-dashoffset: 0; }
 }
-@keyframes fluxRunFast {
-    0%   { stroke-dashoffset: 208; }
-    100% { stroke-dashoffset: 0; }
+@keyframes opusPulse {
+    0%, 100% { opacity: 0.25; transform: scale(0.96); }
+    50% { opacity: 0.72; transform: scale(1.06); }
 }
-@keyframes fluxRunSlow {
-    0%   { stroke-dashoffset: 226; }
-    100% { stroke-dashoffset: 0; }
-}
-.wake-ring-a {
-    transform-box: fill-box;
-    transform-origin: center;
-    animation: wakeExpand 3.2s ease-out infinite;
-}
-.wake-ring-b {
-    transform-box: fill-box;
-    transform-origin: center;
-    animation: wakeExpand 3.2s ease-out 1.6s infinite;
-}
-@keyframes wakeExpand {
-    0%   { transform: scale(0.55); opacity: 0.88; }
-    100% { transform: scale(2.35); opacity: 0; }
-}
-
-/* Zone 2: 100S Dimer Splitting + Active 70S Ribosome Translation */
-.dimer-left {
-    animation: dimerSplitLeft 6s ease-in-out infinite;
-}
-.dimer-right {
-    animation: dimerSplitRight 6s ease-in-out infinite;
-}
-@keyframes dimerSplitLeft {
-    0%, 25%, 100% { transform: translateX(0px); }
-    55%, 75%      { transform: translateX(-14px); }
-}
-@keyframes dimerSplitRight {
-    0%, 25%, 100% { transform: translateX(0px); }
-    55%, 75%      { transform: translateX(14px); }
-}
-.hflx-pulse {
-    transform-box: fill-box;
-    transform-origin: center;
-    animation: hflxRing 3s ease-out infinite;
-}
-@keyframes hflxRing {
-    0%   { transform: scale(0.5); opacity: 0.9; }
-    100% { transform: scale(2.4); opacity: 0; }
-}
-.ribo-50s {
-    animation: riboBreatheTop 3.6s ease-in-out infinite;
-}
-.ribo-30s {
-    animation: riboBreatheBot 3.6s ease-in-out infinite;
-}
-@keyframes riboBreatheTop {
-    0%, 100% { transform: translateY(0px); }
-    50%      { transform: translateY(-4px); }
-}
-@keyframes riboBreatheBot {
-    0%, 100% { transform: translateY(0px); }
-    50%      { transform: translateY(4px); }
-}
-.mrna-slide {
-    animation: mrnaFeed 2.4s linear infinite;
-}
-@keyframes mrnaFeed {
-    0%   { stroke-dashoffset: 32; }
-    100% { stroke-dashoffset: 0; }
-}
-.peptide-wave {
-    animation: pepGrow 3.6s ease-in-out infinite;
-}
-@keyframes pepGrow {
-    0%, 100% { transform: translateY(0px); opacity: 0.72; }
-    50%      { transform: translateY(-10px); opacity: 1.0; }
-}
-
-/* Zone 3: Sequence Alignment Tracks & Conserved Motif Scanner */
-.seq-drift-a {
-    animation: seqDriftLeft 18s linear infinite;
-}
-.seq-drift-b {
-    animation: seqDriftRight 18s linear infinite;
-}
-@keyframes seqDriftLeft {
-    0%   { transform: translateX(0px); }
-    100% { transform: translateX(-160px); }
-}
-@keyframes seqDriftRight {
-    0%   { transform: translateX(-160px); }
+@keyframes opusScan {
+    0% { transform: translateX(0px); }
+    50% { transform: translateX(460px); }
     100% { transform: translateX(0px); }
 }
-.motif-scanner {
-    animation: motifSweep 7.5s ease-in-out infinite alternate;
+@keyframes opusFloat {
+    0%, 100% { transform: translateY(0px); }
+    50% { transform: translateY(-9px); }
 }
-@keyframes motifSweep {
-    0%   { transform: translateX(-70px); }
-    100% { transform: translateX(520px); }
-}
-
-@media (prefers-reduced-motion: reduce) {
-    .opus-unified-stage * { animation: none !important; }
-}
+.opus-flow { stroke-dasharray: 7 7; animation: opusDashFlow 7s linear infinite; }
+.opus-pulse { transform-box: fill-box; transform-origin: center; animation: opusPulse 4.5s ease-in-out infinite; }
+.opus-scan { animation: opusScan 14s ease-in-out infinite; }
+.opus-float { animation: opusFloat 6s ease-in-out infinite; }
 
 /* Frosted Cleanroom Header */
 .opus-header {
-    background: rgba(255, 255, 255, 0.76);
+    background: rgba(255, 255, 255, 0.80);
     backdrop-filter: blur(16px);
     -webkit-backdrop-filter: blur(16px);
     border: 1px solid rgba(148, 163, 184, 0.38);
     border-radius: 14px;
-    padding: 18px 24px;
-    margin-bottom: 18px;
+    padding: 16px 24px;
+    margin-bottom: 14px;
     display: flex;
     justify-content: space-between;
     align-items: center;
     box-shadow: 0 8px 28px rgba(15, 23, 42, 0.06);
 }
 .opus-title {
-    font-size: 1.95rem;
+    font-size: 1.9rem;
     font-weight: 700;
     letter-spacing: 0.8px;
     color: #1e3a8a;
@@ -404,12 +130,11 @@ section[data-testid="stSidebar"] {
 }
 .opus-sub {
     color: #475569;
-    font-size: 0.88rem;
+    font-size: 0.86rem;
     margin-top: 4px;
-    letter-spacing: 0.2px;
 }
 .opus-pill {
-    background: rgba(241, 245, 249, 0.9);
+    background: rgba(241, 245, 249, 0.92);
     border: 1px solid rgba(148, 163, 184, 0.45);
     color: #1e293b;
     padding: 5px 12px;
@@ -423,7 +148,7 @@ section[data-testid="stSidebar"] {
 
 /* Frosted Glass KPI Cards */
 .metric-card {
-    background: rgba(255, 255, 255, 0.72);
+    background: rgba(255, 255, 255, 0.78);
     backdrop-filter: blur(14px);
     -webkit-backdrop-filter: blur(14px);
     border: 1px solid rgba(148, 163, 184, 0.36);
@@ -431,11 +156,6 @@ section[data-testid="stSidebar"] {
     padding: 14px 16px;
     min-height: 108px;
     box-shadow: 0 4px 18px rgba(15, 23, 42, 0.05);
-    transition: border-color 0.2s ease, box-shadow 0.2s ease;
-}
-.metric-card:hover {
-    border-color: rgba(29, 78, 216, 0.5);
-    box-shadow: 0 6px 22px rgba(29, 78, 216, 0.10);
 }
 .metric-label {
     color: #64748b;
@@ -446,7 +166,7 @@ section[data-testid="stSidebar"] {
 }
 .metric-value {
     color: #0f172a;
-    font-size: 1.28rem;
+    font-size: 1.24rem;
     font-weight: 700;
     margin-top: 6px;
     letter-spacing: 0.3px;
@@ -458,7 +178,7 @@ section[data-testid="stSidebar"] {
     margin-top: 5px;
 }
 
-/* Evidence-Aware Status Badges */
+/* Status Badges */
 .badge-neutral {
     display: inline-block; padding: 5px 11px; border-radius: 6px;
     background: rgba(219, 234, 254, 0.85); border: 1px solid rgba(59, 130, 246, 0.45);
@@ -478,39 +198,30 @@ section[data-testid="stSidebar"] {
     font-weight: 600; letter-spacing: 0.4px; margin: 3px 8px 3px 0; text-transform: uppercase;
 }
 
-/* Electric Sapphire Primary Buttons */
+/* Buttons */
 div.stButton > button[kind="primary"] {
     background: linear-gradient(135deg, #1e3a8a, #2563eb) !important;
     color: #ffffff !important;
     border: 1px solid #1d4ed8 !important;
     border-radius: 8px !important;
     font-weight: 600 !important;
-    letter-spacing: 0.7px !important;
+    letter-spacing: 0.6px !important;
     text-transform: uppercase !important;
     box-shadow: 0 4px 14px rgba(37, 99, 235, 0.25);
 }
-div.stButton > button[kind="primary"]:hover {
-    filter: brightness(1.08);
-}
-
-/* Secondary & Export Buttons */
 div.stButton > button:not([kind="primary"]), div.stDownloadButton > button {
-    background: rgba(255, 255, 255, 0.85) !important;
+    background: rgba(255, 255, 255, 0.88) !important;
     color: #0f172a !important;
     border: 1px solid rgba(148, 163, 184, 0.5) !important;
     border-radius: 8px !important;
     font-weight: 600 !important;
     letter-spacing: 0.4px !important;
 }
-div.stButton > button:not([kind="primary"]):hover, div.stDownloadButton > button:hover {
-    border-color: #2563eb !important;
-    color: #1d4ed8 !important;
-}
 
-/* Numbered Cleanroom Navigation Tabs */
+/* Tabs */
 .stTabs [data-baseweb="tab-list"] {
     gap: 8px;
-    background: rgba(255, 255, 255, 0.72);
+    background: rgba(255, 255, 255, 0.78);
     backdrop-filter: blur(14px);
     padding: 6px 8px;
     border-radius: 10px;
@@ -526,28 +237,60 @@ div.stButton > button:not([kind="primary"]):hover, div.stDownloadButton > button
     padding: 8px 14px;
 }
 .stTabs [aria-selected="true"] {
-    background: rgba(219, 234, 254, 0.75) !important;
+    background: rgba(219, 234, 254, 0.78) !important;
     color: #1d4ed8 !important;
     border-bottom: 2px solid #1d4ed8 !important;
 }
 
 div[data-testid="stDataFrame"], div[data-testid="stExpander"] {
-    background: rgba(255, 255, 255, 0.76);
+    background: rgba(255, 255, 255, 0.80);
     backdrop-filter: blur(12px);
     border-radius: 10px;
 }
 </style>
 """
+st.markdown(CLEANROOM_CSS, unsafe_allow_html=True)
 
-st.markdown(
-    CLEANROOM_STYLE + f'<div class="opus-unified-stage" aria-hidden="true">{_build_unified_scene_svg()}</div>',
-    unsafe_allow_html=True,
+UNIFIED_BG_SVG = (
+    '<div id="opus-bg-layer"><svg viewBox="0 0 1440 820" preserveAspectRatio="xMidYMid slice" xmlns="http://www.w3.org/2000/svg">'
+    '<g stroke="#2563eb" stroke-width="1.8" fill="none">'
+    '<path class="opus-flow" d="M120 190 L290 140 L470 210 L650 150"/>'
+    '<path class="opus-flow" d="M140 310 L320 270 L470 210"/>'
+    '<path class="opus-flow" d="M180 430 L360 360 L540 300 L650 150"/>'
+    '</g>'
+    '<g fill="#ffffff" stroke="#1d4ed8" stroke-width="2">'
+    '<circle class="opus-pulse" cx="120" cy="190" r="8"/><circle cx="290" cy="140" r="7"/>'
+    '<circle class="opus-pulse" cx="140" cy="310" r="8"/><circle cx="320" cy="270" r="7"/>'
+    '<circle class="opus-pulse" cx="180" cy="430" r="8"/><circle cx="470" cy="210" r="9"/>'
+    '<circle class="opus-pulse" cx="650" cy="150" r="10"/>'
+    '</g>'
+    '<g font-family="JetBrains Mono, monospace" font-size="11" fill="#1e3a8a" opacity="0.72">'
+    '<text x="134" y="185">Fumarate / dctA</text><text x="154" y="305">Pyruvate / aceE</text>'
+    '<text x="194" y="425">L-Alanine / dadX-A</text><text x="484" y="206">TCA Flux</text>'
+    '</g>'
+    '<g class="opus-float" transform="translate(960,175)">'
+    '<ellipse cx="70" cy="70" rx="58" ry="38" fill="rgba(219,234,254,0.55)" stroke="#1d4ed8" stroke-width="2.2"/>'
+    '<ellipse cx="70" cy="116" rx="44" ry="26" fill="rgba(186,230,253,0.55)" stroke="#0284c7" stroke-width="2"/>'
+    '<path class="opus-flow" d="M-20 112 Q70 96 185 112" fill="none" stroke="#0284c7" stroke-width="2.4"/>'
+    '<text x="20" y="168" font-family="JetBrains Mono, monospace" font-size="12" fill="#1e3a8a">100S/hpf -> hflX -> 70S Active</text>'
+    '</g>'
+    '<g transform="translate(210,610)" font-family="JetBrains Mono, monospace" font-size="13" fill="#1d4ed8" opacity="0.62">'
+    '<rect class="opus-scan" x="0" y="-22" width="170" height="92" rx="6" fill="rgba(219,234,254,0.45)" stroke="#1d4ed8" stroke-width="1.6"/>'
+    '<text x="12" y="0">ATGCGCTACCCGATTCCCGAGCTGACCGTACGTTGGCAATCGATGCTAGCCGATTCGGAACCTGATCGTACG</text>'
+    '<text x="12" y="24">ATGCGCTACCCGATTCCGGAGCTGACCGTACGTTGGCAATCAATGCTAGCCGATTCGGAACCTGATCGTACG</text>'
+    '<text x="12" y="48">ATGCGCTACCCGAATCCCGAGCTGACCGTACGTTGGCGATCGATGCTAGCCGATTCGGAACCTGATCGTACG</text>'
+    '</g></svg></div>'
 )
 
 
 # ------------------------------------------------------------------------------
 # CACHED API WRAPPERS (1-HOUR TTL)
 # ------------------------------------------------------------------------------
+@st.cache_data(ttl=3600, show_spinner=False)
+def cached_resolve_org(org: str, email: str):
+    return be.resolve_organism_name(org, email=email)
+
+
 @st.cache_data(ttl=3600, show_spinner=False)
 def cached_ncbi_summary(org: str, email: str):
     return be.fetch_ncbi_genome_summary(org, email)
@@ -564,8 +307,8 @@ def cached_kegg_pathways(org: str):
 
 
 @st.cache_data(ttl=3600, show_spinner=False)
-def cached_wake_conservation():
-    return be.run_wake_and_lyse_conservation()
+def cached_wake_conservation(org: str):
+    return be.run_wake_and_lyse_conservation(org)
 
 
 @st.cache_data(ttl=3600, show_spinner=False)
@@ -584,23 +327,168 @@ def cached_phage_scan(acc: str, email: str):
 defaults = {
     "target_organism": "Pseudomonas aeruginosa",
     "ncbi_email": "osamakhan.lab@gmail.com",
+    "show_bg_anim": True,
     "atlas_ncbi": None,
     "atlas_bacdive": None,
     "atlas_kegg_orgs": {},
     "atlas_kegg_pathways": pd.DataFrame(),
+    "wake_organism": "",
     "wake_total_strains": 0,
     "wake_df": pd.DataFrame(),
+    "wake_loci_map": {},
+    "phage_host_query": "Pseudomonas aeruginosa",
     "phage_search_df": pd.DataFrame(),
+    "phage_acc_input": "",
     "phage_scan": None,
+    "align_acc_input": "",
     "align_matrix": pd.DataFrame(),
     "align_pairs": pd.DataFrame(),
     "align_fasta": "",
     "fusion_result": None,
+    "primer_locus_input": "pae:PA4463",
     "primer_df": pd.DataFrame(),
+    "last_full_run_summary": "",
 }
 for k, v in defaults.items():
     if k not in st.session_state:
         st.session_state[k] = v
+
+
+def reset_organism_outputs(new_org: str):
+    """Clear stale outputs from any previous organism so records never bleed across species."""
+    st.session_state["target_organism"] = new_org
+    st.session_state["atlas_ncbi"] = None
+    st.session_state["atlas_bacdive"] = None
+    st.session_state["atlas_kegg_orgs"] = {}
+    st.session_state["atlas_kegg_pathways"] = pd.DataFrame()
+    st.session_state["wake_organism"] = new_org
+    st.session_state["wake_total_strains"] = 0
+    st.session_state["wake_df"] = pd.DataFrame()
+    st.session_state["wake_loci_map"] = {}
+    st.session_state["phage_host_query"] = new_org
+    st.session_state["phage_search_df"] = pd.DataFrame()
+    st.session_state["phage_acc_input"] = ""
+    st.session_state["phage_scan"] = None
+    st.session_state["align_acc_input"] = ""
+    st.session_state["align_matrix"] = pd.DataFrame()
+    st.session_state["align_pairs"] = pd.DataFrame()
+    st.session_state["align_fasta"] = ""
+    st.session_state["primer_df"] = pd.DataFrame()
+
+
+def run_complete_pipeline(raw_org: str):
+    """One-click end-to-end search across ALL 5 OPUS modules for ANY organism."""
+    email = st.session_state["ncbi_email"]
+    with st.status(f"Running complete OPUS {be.OPUS_VERSION} pipeline for '{raw_org}'...", expanded=True) as status:
+        st.write("Step 1/6 — Resolving canonical scientific name via NCBI Taxonomy...")
+        resolved_org = cached_resolve_org(raw_org, email)
+        if not resolved_org:
+            status.update(label="Please enter a valid organism name.", state="error")
+            return
+        reset_organism_outputs(resolved_org)
+        if resolved_org.lower() != raw_org.strip().lower():
+            st.write(f"Resolved `{raw_org.strip()}` -> **`{resolved_org}`**")
+
+        st.write(f"Step 2/6 — Fetching NCBI Datasets v2, BacDive v2, and KEGG Pathways for {resolved_org}...")
+        st.session_state["atlas_ncbi"] = cached_ncbi_summary(resolved_org, email)
+        st.session_state["atlas_bacdive"] = cached_bacdive(resolved_org)
+        orgs, pways = cached_kegg_pathways(resolved_org)
+        st.session_state["atlas_kegg_orgs"] = orgs
+        st.session_state["atlas_kegg_pathways"] = pways
+
+        st.write(f"Step 3/6 — Running live universal KEGG KO conservation scan for {resolved_org}...")
+        tot, wdf, loci_map = cached_wake_conservation(resolved_org)
+        st.session_state["wake_organism"] = resolved_org
+        st.session_state["wake_total_strains"] = tot
+        st.session_state["wake_df"] = wdf
+        st.session_state["wake_loci_map"] = loci_map
+
+        # Pick best organism-specific KEGG locus for Primer3
+        chosen_locus = ""
+        for preferred_gene in ("hpf", "hflX", "dctA", "aceE", "dadX", "dadA", "mtlK", "mtlD", "rmf"):
+            if loci_map.get(preferred_gene):
+                chosen_locus = loci_map[preferred_gene][0]
+                break
+        if chosen_locus:
+            st.session_state["primer_locus_input"] = chosen_locus
+
+        st.write(f"Step 4/6 — Searching GenBank for complete bacteriophages targeting {resolved_org}...")
+        pdf_phages = cached_phage_search(resolved_org, email)
+        st.session_state["phage_search_df"] = pdf_phages
+        if not pdf_phages.empty:
+            top_acc = str(pdf_phages.iloc[0]["Accession"])
+            st.session_state["phage_acc_input"] = top_acc
+            st.write(f"Scanning top discovered phage `{top_acc}` for safety flags and functional modules...")
+            try:
+                st.session_state["phage_scan"] = cached_phage_scan(top_acc, email)
+            except Exception as e:
+                st.write(f"Phage scan warning for `{top_acc}`: {e}")
+        else:
+            st.write(f"No complete GenBank phage genomes matched `{resolved_org}`.")
+
+        st.write("Step 5/6 — Computing Pairwise Matrix Diff (cross-strain orthologs or discovered phages)...")
+        aligned_done = False
+        # Prefer aligning 2-3 strain orthologs of a conserved gene (fast, full-length, no truncation)
+        for preferred_gene in ("hpf", "dctA", "aceE", "hflX", "dadX"):
+            loci = loci_map.get(preferred_gene, [])
+            if len(loci) >= 2:
+                recs = be.fetch_kegg_ortholog_records(loci, max_count=3, max_len=4000)
+                if len(recs) >= 2:
+                    mat, pair_df = be.compute_pairwise_identity_matrix(recs, mode="global", max_len=4000)
+                    st.session_state["align_matrix"] = mat
+                    st.session_state["align_pairs"] = pair_df
+                    st.session_state["align_fasta"] = "\n".join(f">{r['id']}\n{r['seq']}" for r in recs)
+                    aligned_done = True
+                    st.write(f"Aligned {len(recs)} `{preferred_gene}` strain orthologs from KEGG for {resolved_org}.")
+                    break
+
+        if not aligned_done and len(pdf_phages) >= 2:
+            top_accs = [str(x) for x in pdf_phages["Accession"].head(3).tolist()]
+            st.session_state["align_acc_input"] = ", ".join(top_accs)
+            recs = []
+            for a in top_accs:
+                r = be.fetch_fasta_by_accession(a, email, max_len=4000)
+                if r:
+                    recs.append(r)
+            if len(recs) >= 2:
+                mat, pair_df = be.compute_pairwise_identity_matrix(recs, mode="global", max_len=4000)
+                st.session_state["align_matrix"] = mat
+                st.session_state["align_pairs"] = pair_df
+                st.session_state["align_fasta"] = "\n".join(f">{r['id']}\n{r['seq']}" for r in recs)
+                aligned_done = True
+                st.write(f"Aligned top {len(recs)} discovered phages ({', '.join(top_accs)}).")
+
+        st.write("Step 6/6 — Refreshing Vector Sandbox & Designing Primer3 PCR Assays...")
+        if st.session_state["fusion_result"] is None:
+            default_scaf = list(be.M13_COAT_SCAFFOLDS.keys())[0]
+            default_pep_key = list(be.TUMOR_PEPTIDE_PRESETS.keys())[0]
+            default_lnk = list(be.LINKERS.keys())[0]
+            pinfo = be.TUMOR_PEPTIDE_PRESETS[default_pep_key]
+            st.session_state["fusion_result"] = be.engineer_cancer_phage_fusion(
+                default_scaf, pinfo["seq"], be.LINKERS[default_lnk], include_signal=True, peptide_provenance=pinfo["provenance"]
+            )
+
+        if chosen_locus:
+            try:
+                ntseq = be.fetch_kegg_ntseq(chosen_locus)
+                pr_df, pr_err = be.design_pcr_primers(chosen_locus, ntseq, min_prod=120, max_prod=380, opt_tm=62.0, num_return=3)
+                if not pr_err:
+                    st.session_state["primer_df"] = pr_df
+                    st.write(f"Designed Primer3 assays for `{chosen_locus}`.")
+            except Exception as e:
+                st.write(f"Primer3 KEGG fetch skipped: {e}")
+        elif st.session_state["fusion_result"]:
+            fr_dna = st.session_state["fusion_result"]["codon_opt_dna"]
+            pr_df, pr_err = be.design_pcr_primers("M13_Fusion_Construct", fr_dna, min_prod=120, max_prod=380, opt_tm=60.0, num_return=3)
+            if not pr_err:
+                st.session_state["primer_df"] = pr_df
+                st.write("Designed Primer3 assays on M13 Fusion DNA (organism not in KEGG prokaryotic loci).")
+
+        st.session_state["last_full_run_summary"] = (
+            f"Complete search finished for {resolved_org} at {be.utc_now_str()} — "
+            f"KEGG Genomes: {tot} | Phages Found: {len(pdf_phages)} | Primer Target: {chosen_locus or 'Fusion DNA'}"
+        )
+        status.update(label=f"Complete OPUS search finished for {resolved_org}!", state="complete", expanded=False)
 
 
 # ------------------------------------------------------------------------------
@@ -645,14 +533,12 @@ def build_gemini_dossier() -> str:
         lines.append("")
 
     if not st.session_state["wake_df"].empty:
+        worg = st.session_state["wake_organism"] or st.session_state["target_organism"]
+        cols_keep = [c for c in ["Organism", "Substrate_or_Axis", "Gene", "Example_Locus", "KO_ID", "Strains", "Conservation_%", "Biological_Role", "Status"] if c in st.session_state["wake_df"].columns]
         lines += [
-            f"## 2. Wake-and-Lyse KEGG Ortholog (KO) Presence (`{st.session_state['wake_total_strains']}` Complete Genomes in KEGG)",
-            "> **Scope Note:** Measures KEGG KO presence across complete genomes in KEGG only—does NOT prove universal substrate utilization or physiological awakening in unsequenced clinical MDR isolates.",
-            be.df_to_md(
-                st.session_state["wake_df"][
-                    ["Substrate_or_Axis", "Gene", "PAO1_Locus", "KO_ID", "Strains", "Conservation_%", "Biological_Role", "Status"]
-                ]
-            ),
+            f"## 2. Wake-and-Lyse KEGG Ortholog (KO) Presence — {worg} (`{st.session_state['wake_total_strains']}` Complete Genomes in KEGG)",
+            "> **Scope Note:** Measures universal KEGG KO presence across complete genomes in KEGG only—does NOT prove universal substrate utilization or physiological awakening in unsequenced clinical MDR isolates.",
+            be.df_to_md(st.session_state["wake_df"][cols_keep]),
             "",
         ]
 
@@ -715,26 +601,6 @@ def build_gemini_dossier() -> str:
 
 
 # ------------------------------------------------------------------------------
-# TOP HEADER BAR
-# ------------------------------------------------------------------------------
-st.markdown(
-    f"""
-    <div class="opus-header">
-        <div>
-            <div class="opus-title">OPUS {be.OPUS_VERSION}</div>
-            <div class="opus-sub">Organism Profiling &amp; Unified Sequence System &nbsp;|&nbsp; Verified Provenance Workbench</div>
-        </div>
-        <div style="display:flex; gap:8px; align-items:center; flex-wrap:wrap;">
-            <span class="opus-pill">NCBI v2 &bull; BacDive v2 &bull; KEGG &bull; Primer3</span>
-            <span class="opus-pill">{datetime.date.today()}</span>
-        </div>
-    </div>
-    """,
-    unsafe_allow_html=True,
-)
-
-
-# ------------------------------------------------------------------------------
 # LEFT SIDEBAR
 # ------------------------------------------------------------------------------
 with st.sidebar:
@@ -745,17 +611,30 @@ with st.sidebar:
         help="Required by NCBI Entrez usage policy. Never stored externally.",
     )
 
-    st.markdown("**QUICK PRESETS**")
+    st.markdown("**QUICK PRESETS (CLICK TO LOAD)**")
     c1, c2 = st.columns(2)
     if c1.button("P. aeruginosa", use_container_width=True):
         st.session_state["target_organism"] = "Pseudomonas aeruginosa"
-    if c2.button("E. coli", use_container_width=True):
-        st.session_state["target_organism"] = "Escherichia coli"
-    c3, c4 = st.columns(2)
-    if c3.button("A. baumannii", use_container_width=True):
+    if c2.button("A. baumannii", use_container_width=True):
         st.session_state["target_organism"] = "Acinetobacter baumannii"
+    c3, c4 = st.columns(2)
+    if c3.button("E. coli", use_container_width=True):
+        st.session_state["target_organism"] = "Escherichia coli"
     if c4.button("K. pneumoniae", use_container_width=True):
         st.session_state["target_organism"] = "Klebsiella pneumoniae"
+    c5, c6 = st.columns(2)
+    if c5.button("S. aureus", use_container_width=True):
+        st.session_state["target_organism"] = "Staphylococcus aureus"
+    if c6.button("M. tuberculosis", use_container_width=True):
+        st.session_state["target_organism"] = "Mycobacterium tuberculosis"
+
+    st.divider()
+    st.markdown("### VISUAL BACKDROP")
+    st.session_state["show_bg_anim"] = st.toggle(
+        "Animated Molecular Backdrop",
+        value=st.session_state["show_bg_anim"],
+        help="Turn off for static cleanroom screenshots.",
+    )
 
     st.divider()
     st.markdown("### EXPORT WORKFLOW")
@@ -806,6 +685,57 @@ with st.sidebar:
     with st.expander("1-CLICK COPY DOSSIER (.MD)", expanded=False):
         st.code(dossier_md, language="markdown")
 
+if st.session_state["show_bg_anim"]:
+    st.markdown(UNIFIED_BG_SVG, unsafe_allow_html=True)
+
+
+# ------------------------------------------------------------------------------
+# TOP HEADER BAR + UNIVERSAL 1-CLICK COMPLETE SEARCH BAR
+# ------------------------------------------------------------------------------
+st.markdown(
+    f"""
+    <div class="opus-header">
+        <div>
+            <div class="opus-title">OPUS {be.OPUS_VERSION}</div>
+            <div class="opus-sub">Organism Profiling &amp; Unified Sequence System &nbsp;|&nbsp; Universal Multi-Organism Workbench</div>
+        </div>
+        <div style="display:flex; gap:8px; align-items:center; flex-wrap:wrap;">
+            <span class="opus-pill">Active: {st.session_state['target_organism']}</span>
+            <span class="opus-pill">{datetime.date.today()}</span>
+        </div>
+    </div>
+    """,
+    unsafe_allow_html=True,
+)
+
+cmd1, cmd2, cmd3 = st.columns([3.2, 1.8, 1.3])
+global_org_input = cmd1.text_input(
+    "Universal Organism Search (Works across ALL tabs)",
+    value=st.session_state["target_organism"],
+    label_visibility="collapsed",
+    placeholder="Type ANY organism (e.g., Acinetobacter baumannii, Pseudomonas aeruginosa, Staphylococcus aureus, Aspergillus niger...)",
+)
+run_all_clicked = cmd2.button("RUN COMPLETE SEARCH (ALL TABS)", type="primary", use_container_width=True)
+run_atlas_clicked = cmd3.button("ATLAS ONLY", use_container_width=True)
+
+if run_all_clicked and global_org_input.strip():
+    run_complete_pipeline(global_org_input.strip())
+    st.rerun()
+
+if run_atlas_clicked and global_org_input.strip():
+    resolved = cached_resolve_org(global_org_input.strip(), st.session_state["ncbi_email"])
+    reset_organism_outputs(resolved)
+    with st.spinner(f"Querying NCBI Datasets v2, BacDive v2, and KEGG for {resolved}..."):
+        st.session_state["atlas_ncbi"] = cached_ncbi_summary(resolved, st.session_state["ncbi_email"])
+        st.session_state["atlas_bacdive"] = cached_bacdive(resolved)
+        orgs, pways = cached_kegg_pathways(resolved)
+        st.session_state["atlas_kegg_orgs"] = orgs
+        st.session_state["atlas_kegg_pathways"] = pways
+    st.rerun()
+
+if st.session_state["last_full_run_summary"]:
+    st.caption(st.session_state["last_full_run_summary"])
+
 
 # ------------------------------------------------------------------------------
 # MAIN 5-TAB WORKBENCH
@@ -820,25 +750,9 @@ tab1, tab2, tab3, tab4, tab5 = st.tabs([
 
 
 # ==============================================================================
-# TAB 1: ORGANISM ATLAS (SEPARATED GENOMIC VS PHENOTYPIC PROVENANCE)
+# TAB 1: ORGANISM ATLAS + UNIVERSAL LIVE KEGG KO CONSERVATION SCAN
 # ==============================================================================
 with tab1:
-    c_in, c_btn = st.columns([4, 1.5])
-    org_input = c_in.text_input(
-        "Target Organism",
-        value=st.session_state["target_organism"],
-        label_visibility="collapsed",
-        placeholder="e.g., Pseudomonas aeruginosa, Escherichia coli...",
-    )
-    if c_btn.button("RUN ANALYTICAL ENGINE", type="primary", use_container_width=True) and org_input.strip():
-        st.session_state["target_organism"] = org_input.strip()
-        with st.spinner(f"Querying NCBI Datasets v2, BacDive v2, and KEGG for {org_input.strip()}..."):
-            st.session_state["atlas_ncbi"] = cached_ncbi_summary(org_input.strip(), st.session_state["ncbi_email"])
-            st.session_state["atlas_bacdive"] = cached_bacdive(org_input.strip())
-            orgs, pways = cached_kegg_pathways(org_input.strip())
-            st.session_state["atlas_kegg_orgs"] = orgs
-            st.session_state["atlas_kegg_pathways"] = pways
-
     ncbi = st.session_state["atlas_ncbi"]
     bd = st.session_state["atlas_bacdive"]
 
@@ -853,7 +767,7 @@ with tab1:
             else:
                 st.warning(f"PROVENANCE WARNING: {match_note}")
 
-        st.markdown("##### NCBI REFERENCE GENOME RECORD")
+        st.markdown(f"##### NCBI REFERENCE GENOME RECORD — {ncbi['organism'].upper()}")
         g1, g2, g3, g4 = st.columns(4)
         g1.markdown(
             f'<div class="metric-card"><div class="metric-label">Reference Genome Strain</div>'
@@ -928,22 +842,31 @@ with tab1:
             if not st.session_state["atlas_kegg_pathways"].empty:
                 with st.expander(f"KEGG PATHWAYS ({len(st.session_state['atlas_kegg_orgs'])} COMPLETE GENOMES FOUND)"):
                     st.dataframe(st.session_state["atlas_kegg_pathways"], use_container_width=True, hide_index=True)
+    else:
+        st.info("Type ANY organism in the search bar above and click **RUN COMPLETE SEARCH (ALL TABS)** or **ATLAS ONLY**.")
 
     st.divider()
-    st.markdown("#### WAKE-AND-LYSE KEGG ORTHOLOG (KO) CONSERVATION SCAN (P. AERUGINOSA)")
-    cw1, cw2 = st.columns([3, 1.5])
-    cw1.caption(
-        "Scans KEGG complete *P. aeruginosa* genomes for KO gene presence across candidate wake-up pathways and ribosome factors (`hpf` = dormancy preservation; `hflX` = ribosome rescue/reactivation). "
-        "Note: KO gene presence in KEGG reference genomes does not prove phenotypic substrate utilization in local clinical MDR isolates."
+    st.markdown("#### UNIVERSAL WAKE-AND-LYSE KEGG ORTHOLOG (KO) CONSERVATION SCAN (ANY BACTERIUM)")
+    cw1, cw2 = st.columns([3.2, 1.5])
+    kegg_org_in = cw1.text_input(
+        "Organism for Live KEGG KO Scan",
+        value=st.session_state["target_organism"],
+        help="Queries universal KEGG Ortholog IDs (dctA, aceE, dadX, dadA, mtlK, mtlD, hpf, rmf, hflX) across all complete KEGG genomes of this organism.",
     )
     if cw2.button("RUN LIVE KEGG KO SCAN", type="primary", use_container_width=True):
-        with st.spinner("Querying KEGG REST for complete P. aeruginosa genomes & KOs..."):
-            tot, wdf = cached_wake_conservation()
+        resolved_kegg_org = cached_resolve_org(kegg_org_in, st.session_state["ncbi_email"])
+        with st.spinner(f"Querying KEGG REST for complete {resolved_kegg_org} genomes & universal KOs..."):
+            tot, wdf, loci_map = cached_wake_conservation(resolved_kegg_org)
+            st.session_state["wake_organism"] = resolved_kegg_org
             st.session_state["wake_total_strains"] = tot
             st.session_state["wake_df"] = wdf
+            st.session_state["wake_loci_map"] = loci_map
+            if tot == 0:
+                st.warning(f"No complete KEGG genomes found for '{resolved_kegg_org}'. Check spelling or try a bacterial species in KEGG.")
 
     if not st.session_state["wake_df"].empty:
         wdf = st.session_state["wake_df"]
+        worg = st.session_state["wake_organism"] or st.session_state["target_organism"]
         wc1, wc2 = st.columns([1.45, 1])
         with wc1:
             st.dataframe(wdf, use_container_width=True, hide_index=True)
@@ -955,7 +878,7 @@ with tab1:
                 color="Category",
                 orientation="h",
                 text="Strains",
-                title=f"KEGG KO Presence ({st.session_state['wake_total_strains']} Complete Genomes)",
+                title=f"{worg} — KEGG KO Presence ({st.session_state['wake_total_strains']} Genomes)",
                 color_discrete_sequence=["#1e3a8a", "#1d4ed8", "#2563eb", "#0284c7", "#0369a1"],
             )
             fig_cons.update_layout(
@@ -964,34 +887,40 @@ with tab1:
                 font=dict(family="IBM Plex Sans, sans-serif", color="#0f172a"),
                 height=380,
                 margin=dict(l=12, r=12, t=42, b=12),
-                xaxis=dict(range=[0, 114], gridcolor="rgba(148,163,184,0.3)"),
+                xaxis=dict(range=[0, 116], gridcolor="rgba(148,163,184,0.3)"),
             )
             st.plotly_chart(fig_cons, use_container_width=True)
 
 
 # ==============================================================================
-# TAB 2: MATRIX DIFF & ALIGNMENT (COVERAGE, GAPS & TRUNCATION GUARD)
+# TAB 2: MATRIX DIFF & ALIGNMENT (ANY ACCESSIONS, KEGG ORTHOLOGS, OR FASTA)
 # ==============================================================================
 with tab2:
     st.markdown("#### MULTI-SEQUENCE PAIRWISE ALIGNMENT & TELEMETRY")
     st.caption(
-        "Reports percentage identity alongside alignment mode, full vs. compared length, truncation status, aligned columns, gaps, and full-length query/subject coverage. "
-        "For whole-genome bacterial or phage taxonomy, use dedicated ANI (FastANI) or VIRIDIC tools."
+        "Compare ANY 2–5 NCBI accessions, cross-strain KEGG orthologs for your active organism, or custom FASTA sequences. "
+        "Reports alignment mode, full vs. compared length, truncation status, gaps, and full-length query/subject coverage."
     )
 
-    opt1, opt2, opt3 = st.columns([1.4, 1, 1])
-    mode_align = opt1.radio("Input Mode", ["Fetch NCBI Accessions", "Paste Custom FASTA"], horizontal=True)
+    opt1, opt2, opt3 = st.columns([1.7, 0.9, 1.0])
+    mode_align = opt1.radio(
+        "Input Source",
+        ["Fetch NCBI Accessions", "Organism KEGG Orthologs", "Paste Custom FASTA"],
+        horizontal=True,
+    )
     aln_mode = opt2.selectbox("Alignment Mode", ["global", "local"])
     max_bp = opt3.number_input("Browser Length Cap (bp/aa)", min_value=500, max_value=12000, value=4000, step=1000)
 
     records_to_align = []
     if mode_align == "Fetch NCBI Accessions":
+        default_accs = st.session_state["align_acc_input"] or "QB273229, QB273228, QB369010"
         acc_str = st.text_input(
-            "Enter 2-5 comma-separated GenBank accessions",
-            value="QB273229, QB273228, QB369010",
-            help="Sequences longer than the Length Cap are explicitly flagged as TRUNCATED (prefix-only).",
+            "Enter 2-5 comma-separated GenBank nucleotide or protein accessions",
+            value=default_accs,
+            help="Type ANY NCBI accessions (phage genomes, genes, or proteins).",
         )
         if st.button("FETCH & ALIGN ACCESSIONS", type="primary"):
+            st.session_state["align_acc_input"] = acc_str
             accs = [a.strip() for a in acc_str.split(",") if a.strip()][:5]
             if len(accs) < 2:
                 st.warning("Enter at least 2 accessions separated by commas.")
@@ -1003,6 +932,28 @@ with tab2:
                             records_to_align.append(rec)
                         else:
                             st.error(f"Could not fetch accession: `{a}`")
+
+    elif mode_align == "Organism KEGG Orthologs":
+        loci_map = st.session_state["wake_loci_map"]
+        avail_genes = [g for g, lst in loci_map.items() if len(lst) >= 2]
+        if avail_genes:
+            kc1, kc2 = st.columns([2, 1])
+            sel_gene = kc1.selectbox(
+                f"Select conserved gene in {st.session_state['wake_organism'] or st.session_state['target_organism']}",
+                avail_genes,
+            )
+            n_strains = kc2.slider("Number of strains to compare", min_value=2, max_value=min(5, len(loci_map[sel_gene])), value=min(3, len(loci_map[sel_gene])))
+            if st.button("FETCH & ALIGN KEGG ORTHOLOGS", type="primary"):
+                with st.spinner(f"Fetching {n_strains} strain sequences for `{sel_gene}` from KEGG..."):
+                    records_to_align = be.fetch_kegg_ortholog_records(loci_map[sel_gene], max_count=n_strains, max_len=int(max_bp))
+        else:
+            st.info("Run **RUN COMPLETE SEARCH (ALL TABS)** or **RUN LIVE KEGG KO SCAN** on Tab 1 first to populate organism-specific KEGG orthologs, or enter manual KEGG loci below.")
+            manual_kegg = st.text_input("Or type 2-5 comma-separated KEGG loci (e.g., abau:ABAYE0001, abn:AB57_0001)", value="")
+            if st.button("ALIGN MANUAL KEGG LOCI", type="primary") and manual_kegg.strip():
+                loci_in = [x.strip() for x in manual_kegg.split(",") if x.strip()][:5]
+                with st.spinner("Fetching nucleotide sequences from KEGG..."):
+                    records_to_align = be.fetch_kegg_ortholog_records(loci_in, max_count=5, max_len=int(max_bp))
+
     else:
         fasta_raw = st.text_area(
             "Paste 2-5 FASTA sequences",
@@ -1049,7 +1000,7 @@ with tab2:
                 f"leading prefix ({int(max_bp)} bp/aa) only. Do NOT report this as whole-genome identity."
             )
         if (pdf["Identity_%"] == 100.0).any():
-            st.info("DUPLICATE CHECK: At least one pair showed 100.0% identity — verify whether the GenBank entries are duplicate submissions or identical isolates.")
+            st.info("DUPLICATE CHECK: At least one pair showed 100.0% identity — verify whether entries are identical alleles or duplicate submissions.")
 
         am1, am2 = st.columns([1, 1.25])
         with am1:
@@ -1088,32 +1039,47 @@ with tab2:
 
 
 # ==============================================================================
-# TAB 3: EVIDENCE-AWARE PHAGE SAFETY & MODULE SCREEN
+# TAB 3: EVIDENCE-AWARE PHAGE SAFETY & MODULE SCREEN (ANY HOST / ANY ACCESSION)
 # ==============================================================================
 with tab3:
     st.markdown("#### BACTERIOPHAGE PRELIMINARY GENBANK SCREEN (EVIDENCE-AWARE)")
     st.caption(
-        "Screens GenBank CDS product text for candidate lysogeny, toxin/virulence, AMR, lysis, and tail-fiber annotations. "
-        "Important: Absence of keyword hits does NOT prove an obligately lytic or safe phage — always confirm with Pharokka, CheckV, CARD, and VFDB."
+        "Discover and screen bacteriophages for ANY host organism. Absence of keyword hits does NOT prove an obligately lytic or safe phage — "
+        "always confirm independently with Pharokka, CheckV, CARD, and VFDB."
     )
     col_ph1, col_ph2 = st.columns([1, 1.45])
 
     with col_ph1:
         st.markdown("**1. DISCOVER COMPLETE PHAGES IN GENBANK**")
-        host_kw = st.text_input("Target Host Genus", value="Pseudomonas")
+        host_kw = st.text_input(
+            "Target Host Organism or Genus",
+            value=st.session_state["phage_host_query"] or st.session_state["target_organism"],
+        )
         if st.button("SEARCH GENBANK PHAGES", use_container_width=True):
-            with st.spinner(f"Mining complete {host_kw} phages from NCBI GenBank..."):
-                st.session_state["phage_search_df"] = cached_phage_search(host_kw, st.session_state["ncbi_email"])
+            resolved_host = cached_resolve_org(host_kw, st.session_state["ncbi_email"])
+            st.session_state["phage_host_query"] = resolved_host
+            with st.spinner(f"Mining complete {resolved_host} phages from NCBI GenBank..."):
+                st.session_state["phage_search_df"] = cached_phage_search(resolved_host, st.session_state["ncbi_email"])
+                if not st.session_state["phage_search_df"].empty:
+                    st.session_state["phage_acc_input"] = str(st.session_state["phage_search_df"].iloc[0]["Accession"])
         if not st.session_state["phage_search_df"].empty:
             st.dataframe(st.session_state["phage_search_df"], use_container_width=True, hide_index=True, height=300)
 
     with col_ph2:
         st.markdown("**2. RUN PRELIMINARY GENBANK CDS SCREEN**")
-        acc_in = st.text_input("GenBank Phage Accession", value="PX753235")
+        if not st.session_state["phage_search_df"].empty:
+            disc_accs = st.session_state["phage_search_df"]["Accession"].astype(str).tolist()
+            picked_acc = st.selectbox("Quick-Pick Discovered Phage Accession", disc_accs)
+            acc_default = picked_acc
+        else:
+            acc_default = st.session_state["phage_acc_input"] or "PX753235"
+
+        acc_in = st.text_input("Or Enter Any GenBank Phage Accession", value=acc_default)
         if st.button("RUN SAFETY & MODULE SCREEN", type="primary", use_container_width=True):
-            with st.spinner(f"Downloading & auditing GenBank CDS features for {acc_in}..."):
+            st.session_state["phage_acc_input"] = acc_in.strip()
+            with st.spinner(f"Downloading & auditing GenBank CDS features for {acc_in.strip()}..."):
                 try:
-                    st.session_state["phage_scan"] = cached_phage_scan(acc_in, st.session_state["ncbi_email"])
+                    st.session_state["phage_scan"] = cached_phage_scan(acc_in.strip(), st.session_state["ncbi_email"])
                 except Exception as e:
                     st.error(f"Could not scan `{acc_in}`: {e}")
 
@@ -1200,29 +1166,30 @@ with tab3:
 
 
 # ==============================================================================
-# TAB 4: CANCER-PHAGE SANDBOX (LENGTH RECONCILIATION & STERIC GUARD)
+# TAB 4: CANCER-PHAGE SANDBOX (CUSTOM PEPTIDE, CUSTOM LINKER, STERIC GUARD)
 # ==============================================================================
 with tab4:
     st.markdown("#### CANCER-PHAGE PEPTIDE & M13 CHIMERIC VECTOR SANDBOX (IN SILICO EXPLORATORY)")
     st.caption(
-        "Computes theoretical biophysical properties on the mature cleaved coat protein while exporting full cloning DNA (optional periplasmic signal leader + stop codon). "
-        "Computational properties do NOT establish phage assembly, display compatibility, or tumor specificity."
+        "Enter any tumor-homing peptide and preset or custom spacer linker. Computes theoretical biophysical properties on the mature cleaved coat protein "
+        "while exporting full cloning DNA (optional periplasmic signal leader + stop codon)."
     )
 
     fc1, fc2, fc3 = st.columns([1.4, 1.3, 1])
     scaffold_choice = fc1.selectbox("Filamentous Phage Coat Scaffold", list(be.M13_COAT_SCAFFOLDS.keys()))
     pep_preset = fc2.selectbox("Tumor-Homing Peptide Preset", list(be.TUMOR_PEPTIDE_PRESETS.keys()))
-    linker_choice = fc3.selectbox("Spacer Linker", list(be.LINKERS.keys()))
+    linker_choice = fc3.selectbox("Spacer Linker Preset", list(be.LINKERS.keys()))
 
     preset_info = be.TUMOR_PEPTIDE_PRESETS[pep_preset]
-    fc4, fc5 = st.columns([2, 1])
+    fc4, fc5, fc6 = st.columns([1.6, 1.2, 1])
     custom_pep = fc4.text_input("Peptide Sequence (1-letter AA)", value=preset_info["seq"])
-    inc_sig = fc5.checkbox("Include Periplasmic Signal Leader in Cloning DNA", value=True)
+    custom_lnk = fc5.text_input("Linker Sequence (editable)", value=be.LINKERS[linker_choice])
+    inc_sig = fc6.checkbox("Include Periplasmic Signal Leader", value=True)
     prov_text = preset_info["provenance"] if custom_pep.strip().upper() == preset_info["seq"] else "Custom user-entered peptide (verify literature provenance)."
 
     if st.button("SYNTHESIZE IN SILICO CHIMERIC CONSTRUCT", type="primary"):
         st.session_state["fusion_result"] = be.engineer_cancer_phage_fusion(
-            scaffold_choice, custom_pep, be.LINKERS[linker_choice], include_signal=inc_sig, peptide_provenance=prov_text
+            scaffold_choice, custom_pep, custom_lnk, include_signal=inc_sig, peptide_provenance=prov_text
         )
 
     fr = st.session_state["fusion_result"]
@@ -1275,22 +1242,44 @@ with tab4:
 
 
 # ==============================================================================
-# TAB 5: PRIMER3 PCR DESIGNER
+# TAB 5: PRIMER3 PCR DESIGNER (ANY ORGANISM KEGG LOCUS, NCBI ACCESSION, OR DNA)
 # ==============================================================================
 with tab5:
     st.markdown("#### PRIMER3 GC-OPTIMIZED PCR DESIGNER")
     st.caption(
-        "Fetches any KEGG bacterial locus (e.g., `pae:PA4463` hpf, `pae:PA4943` hflX, `pae:PA1183` dctA, `pae:PA5302` dadX, `pae:PA5304` dadA) "
-        "or uses custom/engineered DNA. Mandatory check: verify genome-wide specificity on NCBI Primer-BLAST before ordering."
+        "Design primers for ANY organism's KEGG locus (auto-populated from your active organism's KEGG scan), ANY NCBI nucleotide accession, "
+        "or custom/engineered DNA. Mandatory check: verify genome-wide specificity on NCBI Primer-BLAST before ordering."
     )
 
-    pmode = st.radio("DNA Template Source", ["KEGG Gene Locus", "Paste Custom DNA (or Fusion DNA)"], horizontal=True)
-    pcol1, pcol2, pcol3 = st.columns([2, 1, 1])
+    pmode = st.radio(
+        "DNA Template Source",
+        ["KEGG Gene Locus", "NCBI Nucleotide Accession", "Paste Custom DNA (or Fusion DNA)"],
+        horizontal=True,
+    )
+    pcol1, pcol2, pcol3 = st.columns([2.2, 1, 1])
+
+    kegg_locus = ""
+    ncbi_primer_acc = ""
+    custom_dna = ""
 
     if pmode == "KEGG Gene Locus":
-        kegg_locus = pcol1.text_input("KEGG Locus ID", value="pae:PA4463")
-        seq_id = kegg_locus
-        custom_dna = ""
+        # Show quick-pick dropdown of loci discovered for the active organism
+        discovered_options = []
+        for g, lst in st.session_state["wake_loci_map"].items():
+            if lst:
+                discovered_options.append(f"{g} — {lst[0]}")
+        default_loc = st.session_state["primer_locus_input"] or "pae:PA4463"
+        if discovered_options:
+            picked_opt = pcol1.selectbox(
+                f"Discovered Loci for {st.session_state['wake_organism'] or st.session_state['target_organism']}",
+                discovered_options,
+            )
+            default_loc = picked_opt.split(" — ")[-1].strip()
+        kegg_locus = pcol1.text_input("Or Type Any KEGG Locus ID", value=default_loc)
+        seq_id = kegg_locus.strip()
+    elif pmode == "NCBI Nucleotide Accession":
+        ncbi_primer_acc = pcol1.text_input("NCBI Nucleotide Accession (Gene / CDS / Amplicon)", value="")
+        seq_id = ncbi_primer_acc.strip()
     else:
         default_dna = st.session_state["fusion_result"]["codon_opt_dna"] if st.session_state["fusion_result"] else ""
         seq_id = pcol1.text_input("Target Name", value="OPUS_Custom_Target")
@@ -1302,7 +1291,17 @@ with tab5:
     if st.button("DESIGN PCR PRIMERS", type="primary"):
         with st.spinner("Designing GC-balanced primers via Primer3..."):
             try:
-                dna_template = be.fetch_kegg_ntseq(kegg_locus) if pmode == "KEGG Gene Locus" else custom_dna
+                if pmode == "KEGG Gene Locus":
+                    st.session_state["primer_locus_input"] = kegg_locus.strip()
+                    dna_template = be.fetch_kegg_ntseq(kegg_locus.strip())
+                elif pmode == "NCBI Nucleotide Accession":
+                    rec = be.fetch_fasta_by_accession(ncbi_primer_acc.strip(), st.session_state["ncbi_email"], max_len=25000)
+                    if not rec:
+                        raise ValueError(f"Could not fetch nucleotide FASTA for '{ncbi_primer_acc}'.")
+                    dna_template = rec["seq"]
+                else:
+                    dna_template = custom_dna
+
                 pdf, err = be.design_pcr_primers(seq_id, dna_template, min_prod=120, max_prod=int(max_amp), opt_tm=opt_tm, num_return=3)
                 if err:
                     st.error(err)
@@ -1317,7 +1316,7 @@ with tab5:
 
 st.markdown(
     f'<div style="text-align:center; color:#475569; font-family:\'Chakra Petch\',sans-serif; font-size:0.76rem; letter-spacing:0.6px; margin-top:26px; text-transform:uppercase;">'
-    f'OPUS {be.OPUS_VERSION} &bull; Verified Provenance Edition &bull; NCBI Datasets v2 &bull; Entrez GenBank &bull; BacDive v2 &bull; KEGG REST &bull; Primer3'
+    f'OPUS {be.OPUS_VERSION} &bull; Universal Multi-Organism Edition &bull; NCBI Datasets v2 &bull; Entrez GenBank &bull; BacDive v2 &bull; KEGG REST &bull; Primer3'
     f'</div>',
     unsafe_allow_html=True,
 )
