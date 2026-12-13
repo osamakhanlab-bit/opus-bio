@@ -9,7 +9,7 @@ import requests
 from Bio import Align, Entrez, SeqIO
 from Bio.SeqUtils.ProtParam import ProteinAnalysis
 
-OPUS_VERSION = "1.2.0"
+OPUS_VERSION = "1.3.0"
 REQUEST_DELAY = 0.35
 
 HEADERS = {
@@ -691,20 +691,77 @@ def compute_pairwise_identity_matrix(records: list, mode: str = "global", max_le
 # ------------------------------------------------------------------------------
 # 5. EVIDENCE-AWARE PHAGE SAFETY & MODULE SCANNER (ANY HOST)
 # ------------------------------------------------------------------------------
-SAFETY_KEYWORDS = {
+# Rule table for the preliminary GenBank-text screen.
+# Each rule: (regex, confidence, case_sensitive). Matching is on WORD BOUNDARIES, never raw
+# substrings, so "antitoxin" no longer trips "toxin" and "paralog" no longer trips "parA".
+#   specific = names a protein class that is a recognised marker of that risk
+#   generic  = common word that often appears in harmless annotations (needs CARD/VFDB/BLAST)
+# Generic hits are still reported (nothing is hidden) but are counted separately.
+SAFETY_RULES = {
     "integrase_lysogeny": [
-        "integrase", "excisionase", "repressor", "ci repressor", "cro repressor",
-        "transposase", "recombinase", "parA", "parB", "prophage", "lysogeny", "antirepressor",
+        (r"\bintegrases?\b", "specific", False),
+        (r"\bexcisionases?\b", "specific", False),
+        (r"\bci[- ]?(like )?repressor\b", "specific", False),
+        (r"\bcro[- ]?(like )?repressor\b", "specific", False),
+        (r"\bantirepressor\b", "specific", False),
+        (r"\bprophage\b", "specific", False),
+        (r"\blysogen(y|ic)\b", "specific", False),
+        (r"\bpar[AB]\b", "generic", True),
+        (r"\brepressor\b", "generic", False),
+        (r"\btransposases?\b", "generic", False),
+        (r"\brecombinases?\b", "generic", False),
     ],
     "toxin_virulence": [
-        "toxin", "hemolysin", "enterotoxin", "cytotoxin", "exotoxin", "virulence",
-        "shiga", "cholera", "superantigen", "leukocidin", "adhesin",
+        (r"(?<!anti)(?<!anti-)\b(exo|entero|cyto)?toxin\b", "specific", False),
+        (r"\bhemolysin\b", "specific", False),
+        (r"\bshiga\b", "specific", False),
+        (r"\bsuperantigen\b", "specific", False),
+        (r"\bleukocidin\b", "specific", False),
+        (r"\bvirulence\b", "generic", False),
+        (r"\badhesin\b", "generic", False),
     ],
     "amr_genes": [
-        "beta-lactamase", "lactamase", "resistance", "efflux", "mecA", "vanA",
-        "aminoglycoside", "tetracycline", "chloramphenicol", "macrolide", "dihydrofolate",
+        (r"\b(beta|\u03b2)-?lactamase\b", "specific", False),
+        (r"\bcarbapenemase\b", "specific", False),
+        (r"\bmec[AB]\b", "specific", True),
+        (r"\bvan[ABHRSWXYZ]\b", "specific", True),
+        (r"\baminoglycoside (acetyl|phospho|nucleotidyl)transferase\b", "specific", False),
+        (r"\bchloramphenicol acetyltransferase\b", "specific", False),
+        (r"\bdihydrofolate reductase\b", "generic", False),
+        (r"\blactamase\b", "generic", False),
+        (r"\befflux\b", "generic", False),
+        (r"\bresistance\b", "generic", False),
+        (r"\b(aminoglycoside|tetracycline|chloramphenicol|macrolide)\b", "generic", False),
     ],
 }
+_COMPILED_RULES = {
+    fkey: [(re.compile(pat, 0 if cs else re.IGNORECASE), conf) for pat, conf, cs in rules]
+    for fkey, rules in SAFETY_RULES.items()
+}
+# Kept for backward compatibility / display: the plain keyword names per class.
+SAFETY_KEYWORDS = {
+    fkey: [pat for pat, _, _ in rules] for fkey, rules in SAFETY_RULES.items()
+}
+
+
+def match_safety_rules(product: str) -> dict:
+    """Return {flag_class: (matched_text_list, confidence)} for one GenBank product string.
+    Confidence is 'specific' if ANY rule that fired is specific, else 'generic'."""
+    out = {}
+    # "toxin-antitoxin system" names a TA module (common in phages, not a virulence toxin).
+    product = re.sub(r"toxin[\s/-]*antitoxin", "TA", product or "", flags=re.IGNORECASE)
+    for fkey, rules in _COMPILED_RULES.items():
+        hits, conf = [], "generic"
+        for rx, c in rules:
+            m = rx.search(product)
+            if m:
+                hits.append(m.group(0))
+                if c == "specific":
+                    conf = "specific"
+        if hits:
+            out[fkey] = (sorted(set(hits), key=str.lower), conf)
+    return out
+
 
 USEFUL_KEYWORDS = {
     "lysis_endolysin": ["endolysin", "lysozyme", "holin", "spanin", "muramidase", "lysis", "peptidoglycan hydrolase"],
@@ -776,6 +833,8 @@ def scan_phage_genbank(accession: str, email: str = "opus.research@example.com")
 
     cds_count = 0
     hypothetical_count = 0
+    n_specific = 0
+    n_generic = 0
 
     for feat in rec.features:
         if feat.type != "CDS":
@@ -796,29 +855,40 @@ def scan_phage_genbank(accession: str, email: str = "opus.research@example.com")
         category = "Hypothetical / Other"
         matched_safety = False
 
-        for fkey, kw_list in SAFETY_KEYWORDS.items():
-            hits = [kw for kw in kw_list if kw.lower() in prod_low]
-            if hits:
-                matched_safety = True
-                flags[fkey].append(f"{prod} ({protein_id}, {coord_str})")
-                cat_label = {
-                    "integrase_lysogeny": "Safety Flag — Lysogeny Keyword",
-                    "toxin_virulence": "Safety Flag — Toxin/Virulence Keyword",
-                    "amr_genes": "Safety Flag — AMR Keyword",
-                }[fkey]
-                category = cat_label
-                flagged_rows.append({
-                    "Category": cat_label,
-                    "Matched_Keyword": ", ".join(hits),
-                    "Protein_ID": protein_id,
-                    "Locus_Tag": locus_tag,
-                    "Coordinates_bp": coord_str,
-                    "Length_bp": length_bp,
-                    "GenBank_Product": prod,
-                    "Evidence_Level": "GenBank text match (unverified)",
-                    "Review_Status": "Manual BLAST / CARD / VFDB / Pharokka check required",
-                })
-                break
+        rule_hits = match_safety_rules(prod)
+        for fkey in ("integrase_lysogeny", "toxin_virulence", "amr_genes"):
+            if fkey not in rule_hits:
+                continue
+            hits, conf = rule_hits[fkey]
+            matched_safety = True
+            flags[fkey].append(f"{prod} ({protein_id}, {coord_str})")
+            if conf == "specific":
+                n_specific += 1
+            else:
+                n_generic += 1
+            cat_label = {
+                "integrase_lysogeny": "Safety Flag — Lysogeny Keyword",
+                "toxin_virulence": "Safety Flag — Toxin/Virulence Keyword",
+                "amr_genes": "Safety Flag — AMR Keyword",
+            }[fkey]
+            category = cat_label
+            flagged_rows.append({
+                "Category": cat_label,
+                "Confidence": conf,
+                "Matched_Keyword": ", ".join(hits),
+                "Protein_ID": protein_id,
+                "Locus_Tag": locus_tag,
+                "Coordinates_bp": coord_str,
+                "Length_bp": length_bp,
+                "GenBank_Product": prod,
+                "Evidence_Level": "GenBank text match (unverified)",
+                "Review_Status": (
+                    "Manual BLAST / CARD / VFDB / Pharokka check required"
+                    if conf == "specific"
+                    else "Generic word match; likely benign unless CARD/VFDB/BLAST confirms"
+                ),
+            })
+            break
 
         if not matched_safety:
             if any(kw in prod_low for kw in USEFUL_KEYWORDS["depolymerase"]):
@@ -848,10 +918,16 @@ def scan_phage_genbank(accession: str, email: str = "opus.research@example.com")
     hypo_pct = round(100.0 * hypothetical_count / max(cds_count, 1), 1)
     total_flags = sum(len(v) for v in flags.values())
 
-    if total_flags > 0:
+    if n_specific > 0:
         classification = (
-            f"Uncertain — {total_flags} GenBank annotation flag(s) detected; manual review required "
-            "(verify homology, E-value, and domain function with Pharokka / CARD / VFDB)."
+            f"Uncertain — {n_specific} specific and {n_generic} generic GenBank annotation flag(s); "
+            "manual review required (verify homology, E-value, and domain function with Pharokka / CARD / VFDB)."
+        )
+    elif n_generic > 0:
+        classification = (
+            f"Preliminary — {n_generic} generic keyword hit(s) only (words like repressor/resistance/efflux that "
+            f"often appear in harmless annotations); no specific lysogeny/toxin/AMR markers. "
+            f"{hypo_pct}% of CDS are hypothetical. Does NOT prove a lytic lifecycle; confirm with CARD/VFDB and a lifestyle predictor."
         )
     else:
         classification = (
@@ -870,6 +946,8 @@ def scan_phage_genbank(accession: str, email: str = "opus.research@example.com")
         "hypothetical_pct": hypo_pct,
         "classification": classification,
         "flags": flags,
+        "n_specific_flags": n_specific,
+        "n_generic_flags": n_generic,
         "flagged_df": pd.DataFrame(flagged_rows),
         "useful": useful,
         "modules_df": pd.DataFrame(module_rows),

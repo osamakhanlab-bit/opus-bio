@@ -4,6 +4,7 @@ import plotly.express as px
 import plotly.graph_objects as go
 import streamlit as st
 import bio_engine as be
+import opus_export
 
 # ------------------------------------------------------------------------------
 # PAGE CONFIG (ZERO EMOJIS)
@@ -550,7 +551,7 @@ def build_gemini_dossier() -> str:
             f"- **Title:** {ps['description']}",
             f"- **Genome:** {ps['length_bp']:,} bp | **GC:** {ps['gc_percent']}% | **Total CDS:** {ps['cds_count']} | **Hypothetical/Uncharacterized CDS:** {ps['hypothetical_count']} ({ps['hypothetical_pct']}%)",
             f"- **Classification `[Preliminary Text Screen]`:** {ps['classification']}",
-            f"- **Keyword Flag Counts:** Lysogeny={len(ps['flags']['integrase_lysogeny'])}, Toxin/Virulence={len(ps['flags']['toxin_virulence'])}, AMR={len(ps['flags']['amr_genes'])}",
+            f"- **Keyword Flag Counts:** Lysogeny={len(ps['flags']['integrase_lysogeny'])}, Toxin/Virulence={len(ps['flags']['toxin_virulence'])}, AMR={len(ps['flags']['amr_genes'])} (specific={ps.get('n_specific_flags', 0)}, generic={ps.get('n_generic_flags', 0)}; generic = common words, verify with CARD/VFDB)",
             f"- **Annotated Functional Assets (Unverified):** Lysis={len(ps['useful']['lysis_endolysin'])}, Tail/RBP={len(ps['useful']['tail_fiber_rbp'])}, Depolymerase={len(ps['useful']['depolymerase'])}",
         ]
         if not ps["flagged_df"].empty:
@@ -681,6 +682,23 @@ with st.sidebar:
         mime="text/plain",
         use_container_width=True,
     )
+
+    try:
+        _loop_doc = opus_export.build_round(st.session_state)
+        import json as _json
+        st.download_button(
+            "DOWNLOAD CLOSED-LOOP (.JSON)",
+            data=_json.dumps(_loop_doc, indent=2).encode("utf-8"),
+            file_name=f"OPUS_v{be.OPUS_VERSION}_closedloop_{datetime.date.today()}.json",
+            mime="application/json",
+            use_container_width=True,
+            help="Schema 0.2 contract for the post-lab tool: reference isolate, KEGG KO profile, "
+                 "KO-support priors, phage flags, and an empty experiment design.",
+        )
+    except ValueError:
+        st.caption("Closed-loop JSON appears after you run a search.")
+    except Exception as _exc:
+        st.caption(f"Closed-loop JSON unavailable: {_exc}")
 
     with st.expander("1-CLICK COPY DOSSIER (.MD)", expanded=False):
         st.code(dossier_md, language="markdown")
@@ -1091,26 +1109,29 @@ with tab3:
                 f"**Hypothetical / Uncharacterized:** `{ps['hypothetical_count']} ({ps['hypothetical_pct']}%)`"
             )
 
-            lys_n = len(ps["flags"]["integrase_lysogeny"])
-            tox_n = len(ps["flags"]["toxin_virulence"])
-            amr_n = len(ps["flags"]["amr_genes"])
+            fdf = ps["flagged_df"]
 
-            b_lys = (
-                '<span class="badge-neutral">Lysogeny Keywords: 0 (Unverified)</span>'
-                if lys_n == 0 else f'<span class="badge-red">Lysogeny Keywords: {lys_n} (Manual Review)</span>'
-            )
-            b_tox = (
-                '<span class="badge-neutral">Toxin Keywords: 0 (Unverified)</span>'
-                if tox_n == 0 else f'<span class="badge-red">Toxin Keywords: {tox_n} (Manual Review)</span>'
-            )
-            b_amr = (
-                '<span class="badge-neutral">AMR Keywords: 0 (Unverified)</span>'
-                if amr_n == 0 else f'<span class="badge-red">AMR Keywords: {amr_n} (Manual Review)</span>'
-            )
+            def _split(cat):
+                if fdf.empty:
+                    return 0, 0
+                sub = fdf[fdf["Category"] == cat]
+                return int((sub["Confidence"] == "specific").sum()), int((sub["Confidence"] == "generic").sum())
+
+            def _badge(label, cat):
+                sp, ge = _split(cat)
+                if sp:
+                    return f'<span class="badge-red">{label}: {sp} specific, {ge} generic (Manual Review)</span>'
+                if ge:
+                    return f'<span class="badge-amber">{label}: {ge} generic only (likely benign; verify)</span>'
+                return f'<span class="badge-neutral">{label}: 0 (Unverified)</span>'
+
+            b_lys = _badge("Lysogeny Keywords", "Safety Flag — Lysogeny Keyword")
+            b_tox = _badge("Toxin Keywords", "Safety Flag — Toxin/Virulence Keyword")
+            b_amr = _badge("AMR Keywords", "Safety Flag — AMR Keyword")
             b_hyp = f'<span class="badge-amber">Hypothetical Blind Spot: {ps["hypothetical_pct"]}% CDS</span>'
             st.markdown(f"{b_lys}{b_tox}{b_amr}{b_hyp}", unsafe_allow_html=True)
 
-            if lys_n + tox_n + amr_n > 0:
+            if ps.get("n_specific_flags", 0) > 0:
                 st.warning(ps["classification"])
             else:
                 st.info(ps["classification"])
