@@ -1,4 +1,4 @@
-# OPUS 1.3.0 — Organism Profiling & Unified Sequence System
+# OPUS 1.3.1 — Organism Profiling & Unified Sequence System
 
 Pre-lab discovery workbench (NCBI, BacDive, KEGG, Primer3, phage screening) for the Wake-and-Lyse project.
 

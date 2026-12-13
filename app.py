@@ -5,6 +5,7 @@ import plotly.graph_objects as go
 import streamlit as st
 import bio_engine as be
 import opus_export
+import opus_verify
 
 # ------------------------------------------------------------------------------
 # PAGE CONFIG (ZERO EMOJIS)
@@ -348,6 +349,8 @@ defaults = {
     "fusion_result": None,
     "primer_locus_input": "pae:PA4463",
     "primer_df": pd.DataFrame(),
+    "primer_template": "",
+    "verify_online_df": None,
     "last_full_run_summary": "",
 }
 for k, v in defaults.items():
@@ -375,6 +378,8 @@ def reset_organism_outputs(new_org: str):
     st.session_state["align_pairs"] = pd.DataFrame()
     st.session_state["align_fasta"] = ""
     st.session_state["primer_df"] = pd.DataFrame()
+    st.session_state["primer_template"] = ""
+    st.session_state["verify_online_df"] = None
 
 
 def run_complete_pipeline(raw_org: str):
@@ -475,6 +480,7 @@ def run_complete_pipeline(raw_org: str):
                 pr_df, pr_err = be.design_pcr_primers(chosen_locus, ntseq, min_prod=120, max_prod=380, opt_tm=62.0, num_return=3)
                 if not pr_err:
                     st.session_state["primer_df"] = pr_df
+                    st.session_state["primer_template"] = ntseq
                     st.write(f"Designed Primer3 assays for `{chosen_locus}`.")
             except Exception as e:
                 st.write(f"Primer3 KEGG fetch skipped: {e}")
@@ -483,6 +489,7 @@ def run_complete_pipeline(raw_org: str):
             pr_df, pr_err = be.design_pcr_primers("M13_Fusion_Construct", fr_dna, min_prod=120, max_prod=380, opt_tm=60.0, num_return=3)
             if not pr_err:
                 st.session_state["primer_df"] = pr_df
+                st.session_state["primer_template"] = fr_dna
                 st.write("Designed Primer3 assays on M13 Fusion DNA (organism not in KEGG prokaryotic loci).")
 
         st.session_state["last_full_run_summary"] = (
@@ -495,6 +502,30 @@ def run_complete_pipeline(raw_org: str):
 # ------------------------------------------------------------------------------
 # PROVENANCE-AWARE MARKDOWN DOSSIER BUILDER
 # ------------------------------------------------------------------------------
+def current_verification() -> "pd.DataFrame":
+    """Offline checks + (if the user ran them) the cached online cross-check, over the live session state."""
+    st_ = st.session_state
+    df = opus_verify.run_offline({
+        "atlas_ncbi": st_["atlas_ncbi"], "atlas_bacdive": st_["atlas_bacdive"],
+        "wake_df": st_["wake_df"], "wake_total_strains": st_["wake_total_strains"],
+        "phage_scan": st_["phage_scan"], "align_pairs": st_["align_pairs"], "align_matrix": st_["align_matrix"],
+        "fusion_result": st_["fusion_result"], "primer_df": st_["primer_df"], "primer_template": st_["primer_template"],
+    })
+    online = st_.get("verify_online_df")
+    if online is not None and not online.empty:
+        df = pd.concat([df, online], ignore_index=True)
+        df = df.sort_values("Status", key=lambda c: c.map(opus_verify._ORDER), kind="stable").reset_index(drop=True)
+    return df
+
+
+def verification_markdown() -> str:
+    df = current_verification()
+    md = opus_verify.to_markdown(df)
+    if st.session_state.get("verify_online_df") is None:
+        md += "\n> Online UniProt/KEGG cross-check has not been run in this session (SKIP). Run it from the verification panel.\n"
+    return md
+
+
 def build_gemini_dossier() -> str:
     lines = [
         f"# OPUS {be.OPUS_VERSION} — Verified Provenance Research Dossier",
@@ -503,6 +534,7 @@ def build_gemini_dossier() -> str:
         "- **Evidence Standard:** Every output below is tagged with its source record and evidence tier. Computational/database outputs require independent verification before thesis or publication use.",
         "",
     ]
+    lines.append(verification_markdown())
 
     ncbi = st.session_state["atlas_ncbi"]
     bd = st.session_state["atlas_bacdive"]
@@ -636,6 +668,22 @@ with st.sidebar:
         value=st.session_state["show_bg_anim"],
         help="Turn off for static cleanroom screenshots.",
     )
+
+    st.divider()
+    st.markdown("### AUTO-VERIFICATION")
+    _vdf = current_verification()
+    st.caption(opus_verify.summarize(_vdf))
+    if st.button("RUN ONLINE CROSS-CHECK (UniProt + KEGG)", use_container_width=True):
+        with st.spinner("Cross-checking KO loci against KEGG records and UniProt..."):
+            _on = opus_verify.run_online(st.session_state["wake_df"])
+        if _on.empty:
+            st.warning("Nothing to cross-check yet: run the Wake-and-Lyse KO analysis first.")
+        else:
+            st.session_state["verify_online_df"] = _on
+            _vdf = current_verification()
+            st.caption(opus_verify.summarize(_vdf))
+    with st.expander("Show verification checks"):
+        st.dataframe(_vdf, use_container_width=True, hide_index=True)
 
     st.divider()
     st.markdown("### EXPORT WORKFLOW")
@@ -1328,6 +1376,7 @@ with tab5:
                     st.error(err)
                 else:
                     st.session_state["primer_df"] = pdf
+                    st.session_state["primer_template"] = dna_template
             except Exception as e:
                 st.error(f"Could not fetch or design primers: {e}")
 

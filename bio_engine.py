@@ -9,7 +9,7 @@ import requests
 from Bio import Align, Entrez, SeqIO
 from Bio.SeqUtils.ProtParam import ProteinAnalysis
 
-OPUS_VERSION = "1.3.0"
+OPUS_VERSION = "1.3.1"
 REQUEST_DELAY = 0.35
 
 HEADERS = {
@@ -521,13 +521,18 @@ def run_wake_and_lyse_conservation(organism: str = "Pseudomonas aeruginosa"):
         pct = round(100.0 * n_hit / total, 1)
         missing = sorted(org_code_set - present_orgs)
         rep_locus = matched_loci[0] if matched_loci else "Not found"
+        # Never truncate silently: show up to 5 codes, state the true total, and keep the FULL list in Missing_Strains.
+        if len(missing) > 5:
+            shown = f"{', '.join(missing[:5])} (+{len(missing) - 5} more; see Missing_Strains)"
+        else:
+            shown = ", ".join(missing)
         status = (
             "Core in KEGG set (verify in clinical isolates)"
             if n_hit == total
             else (
                 "Absent in KEGG set"
                 if n_hit == 0
-                else f"Variable (missing in: {', '.join(missing[:5])})"
+                else f"Variable (missing in {len(missing)}/{total}: {shown})"
             )
         )
         rows.append({
@@ -541,6 +546,8 @@ def run_wake_and_lyse_conservation(organism: str = "Pseudomonas aeruginosa"):
             "Strains": f"{n_hit}/{total}",
             "Conservation_%": pct,
             "Status": status,
+            "N_Missing": len(missing),
+            "Missing_Strains": ", ".join(missing),
             "Evidence_Type": "KEGG KO presence (not phenotypic proof)",
         })
 
@@ -607,6 +614,19 @@ def fetch_fasta_by_accession(acc: str, email: str = "opus.research@example.com",
     return None
 
 
+def classify_identity(id_a: str, id_b: str, ident: float, truncated: bool) -> str:
+    """Honest wording for 100% identity. Identical sequence in DIFFERENT strains is normal for a
+    conserved gene; it is only a duplicate when both entries are the same record."""
+    if ident < 100.0:
+        return "Distinct"
+    if truncated:
+        return "Identical compared prefix (TRUNCATED) - compare full length"
+    if str(id_a).strip().lower() == str(id_b).strip().lower():
+        return "DUPLICATE: same record entered twice"
+    return ("Identical across different records (expected for a conserved gene; not a duplicate). "
+            "Check flanking regions / whole genomes for strain-level variation")
+
+
 def compute_pairwise_identity_matrix(records: list, mode: str = "global", max_len: int = 4000):
     aligner = Align.PairwiseAligner()
     aligner.mode = mode if mode in {"global", "local"} else "global"
@@ -658,11 +678,7 @@ def compute_pairwise_identity_matrix(records: list, mode: str = "global", max_le
             mat.iloc[i, j] = ident
             mat.iloc[j, i] = ident
 
-            dup_flag = (
-                "Check for duplicate record (100% identical)"
-                if ident == 100.0 and not (trunc_a or trunc_b)
-                else ("Identical compared prefix (TRUNCATED)" if ident == 100.0 else "Distinct")
-            )
+            dup_flag = classify_identity(ra["id"], rb["id"], ident, trunc_a or trunc_b)
 
             pair_rows.append({
                 "Seq_A": ra["id"],
@@ -764,10 +780,35 @@ def match_safety_rules(product: str) -> dict:
 
 
 USEFUL_KEYWORDS = {
-    "lysis_endolysin": ["endolysin", "lysozyme", "holin", "spanin", "muramidase", "lysis", "peptidoglycan hydrolase"],
-    "tail_fiber_rbp": ["tail fiber", "tail spike", "tailspike", "receptor binding", "baseplate", "tail protein"],
+    "lysis_endolysin": ["endolysin", "lysozyme", "holin", "spanin", "muramidase", "lysis", "peptidoglycan hydrolase",
+                        "amidase", "n-acetylmuramoyl", "lytic transglycosylase", "lysin"],
+    "tail_fiber_rbp": ["tail fiber", "tail fibre", "tail spike", "tailspike", "receptor binding", "receptor-binding",
+                       "baseplate", "tail protein", "tail tubular", "internal virion", "host specificity", "adhesin"],
     "depolymerase": ["depolymerase", "pectate lyase", "hyaluronidase", "sialidase", "glycosyl hydrolase"],
 }
+
+
+# Annotation-quality classifier. "Hypothetical" must also catch the many ways GenBank says "no function
+# known" - otherwise the blind-spot percentage is badly under-counted.
+_HYPO_STRICT = re.compile(r"hypothetical|uncharacteri[sz]ed|unknown function|unknown protein|"
+                          r"\bDUF\s?\d+|domain of unknown function", re.IGNORECASE)
+_HYPO_GENERIC = re.compile(r"^(putative|predicted|conserved|phage|viral|virion)?\s*(protein|orf)?\s*$|"
+                           r"^(putative|predicted|conserved)\s+(phage\s+)?protein$|"
+                           r"^(gp|orf|g)\s?-?\d+[a-z]?$|^orf\d*$|^phage protein$|"
+                           r"^(putative|predicted)\s+(phage|viral)\s+protein$", re.IGNORECASE)
+
+
+def classify_annotation(product: str) -> str:
+    """Return 'unannotated' (no product qualifier), 'hypothetical' (explicit unknown function),
+    'generic_unnamed' (gp12 / ORF5 / 'putative protein': named only by number) or 'named'."""
+    if product is None or not str(product).strip():
+        return "unannotated"
+    p = str(product).strip()
+    if _HYPO_STRICT.search(p):
+        return "hypothetical"
+    if _HYPO_GENERIC.match(p):
+        return "generic_unnamed"
+    return "named"
 
 
 def search_genbank_phages(host_kw: str, retmax: int = 10, email: str = "opus.research@example.com") -> pd.DataFrame:
@@ -832,6 +873,7 @@ def scan_phage_genbank(accession: str, email: str = "opus.research@example.com")
     module_rows = []
 
     cds_count = 0
+    ann_counts = {}
     hypothetical_count = 0
     n_specific = 0
     n_generic = 0
@@ -840,7 +882,10 @@ def scan_phage_genbank(accession: str, email: str = "opus.research@example.com")
         if feat.type != "CDS":
             continue
         cds_count += 1
-        prod = feat.qualifiers.get("product", ["hypothetical protein"])[0]
+        raw_prod = feat.qualifiers.get("product", [None])[0]
+        ann_class = classify_annotation(raw_prod)
+        ann_counts[ann_class] = ann_counts.get(ann_class, 0) + 1
+        prod = raw_prod if raw_prod else "hypothetical protein (no product qualifier)"
         prod_low = prod.lower()
         protein_id = feat.qualifiers.get("protein_id", ["N/A"])[0]
         locus_tag = feat.qualifiers.get("locus_tag", ["N/A"])[0]
@@ -849,7 +894,7 @@ def scan_phage_genbank(accession: str, email: str = "opus.research@example.com")
         length_bp = max(end_bp - start_bp + 1, 1)
         coord_str = f"{start_bp}..{end_bp}"
 
-        if "hypothetical" in prod_low or "uncharacterized" in prod_low or "unknown function" in prod_low:
+        if ann_class != "named":
             hypothetical_count += 1
 
         category = "Hypothetical / Other"
@@ -944,6 +989,7 @@ def scan_phage_genbank(accession: str, email: str = "opus.research@example.com")
         "cds_count": cds_count,
         "hypothetical_count": hypothetical_count,
         "hypothetical_pct": hypo_pct,
+        "annotation_breakdown": {k: ann_counts.get(k, 0) for k in ("named", "hypothetical", "generic_unnamed", "unannotated")},
         "classification": classification,
         "flags": flags,
         "n_specific_flags": n_specific,
@@ -964,7 +1010,7 @@ M13_COAT_SCAFFOLDS = {
     "M13 pVIII (Major Coat — ~2,700 copies/virion)": {
         "short_code": "pVIII",
         "mature_seq": "AEGDDPAKAAFNSLQASATEYIGYAWAMVVVIVGATIGIKLFKKFTSKAS",
-        "signal_seq": "MKKSLVLKASVAVATLVPMLSFAA",
+        "signal_seq": "MKKSLVLKASVAVATLVPMLSFA",  # 23 aa leader; peptidase cleaves SFA|AEGDD (was 24 aa: extra Ala duplicated mature Ala1)
         "max_wt_insert_aa": 8,
         "notes": (
             "Mature pVIII is 50 aa (~2,700 copies/virion). Direct wild-type (type 8) fusion usually tolerates "
