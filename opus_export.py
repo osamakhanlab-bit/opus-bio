@@ -95,7 +95,7 @@ def _warnings(doc: dict) -> list:
             w.append(f"{p['phage_id']}: lifestyle unverified (no predictor run); a temperate phage would invalidate the wake-then-lyse premise.")
         hp = p.get("hypothetical_cds_pct")
         if hp is not None and hp < 10:
-            w.append(f"{p['phage_id']}: only {hp}% hypothetical/unnamed CDS is implausibly low for a phage; treat annotation as unreliable.")
+            w.append(f"{p['phage_id']}: only {hp}% of CDS are hypothetical/unnamed because the GenBank record is heavily curated; this says nothing about how many functions are actually known (re-annotate with Pharokka/PHROGs).")
         if p.get("dormancy_phenotype") == "unknown":
             w.append(f"{p['phage_id']}: ability to infect dormant cells is unknown.")
     for i in doc["isolates"]:

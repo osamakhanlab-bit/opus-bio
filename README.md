@@ -2,6 +2,10 @@
 
 Pre-lab discovery workbench (NCBI, BacDive, KEGG, Primer3, phage screening) for the Wake-and-Lyse project.
 
+## What's new in 1.3.8
+- Closed-loop `warnings`: the low-hypothetical-% message no longer says to "treat annotation as unreliable"; it says the
+  record is heavily curated and the figure says nothing about how many functions are known.
+
 ## What's new in 1.3.7
 - The "several genes in one genome" warning no longer says the locus is "only the first KEGG returned" when OPUS
   actually chose it by KEGG gene symbol; that case is now an INFO row. The dossier KO table shows `Locus_Choice_Basis`.

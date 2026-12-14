@@ -9,7 +9,7 @@ import requests
 from Bio import Align, Entrez, SeqIO
 from Bio.SeqUtils.ProtParam import ProteinAnalysis
 
-OPUS_VERSION = "1.3.7"
+OPUS_VERSION = "1.3.8"
 REQUEST_DELAY = 0.35
 
 HEADERS = {

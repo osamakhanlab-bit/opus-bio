@@ -58,7 +58,7 @@ class TestExport(unittest.TestCase):
 
     def test_low_hypothetical_warns(self):
         st = self.state(); st["phage_scan"]["hypothetical_pct"] = 1.4
-        self.assertIn("implausibly low", " ".join(opus_export.build_round(st)["warnings"]))
+        self.assertIn("heavily curated", " ".join(opus_export.build_round(st)["warnings"]))
 
     def test_prime_window_rules(self):
         base = opus_export.build_round(self.state())
