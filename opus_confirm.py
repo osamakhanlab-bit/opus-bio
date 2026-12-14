@@ -26,7 +26,9 @@ import pandas as pd
 import bio_engine as be
 
 HIT_MIN_COV = 80.0      # % of the query covered by the best alignment
-HIT_MIN_ID = 35.0       # % identity of the best alignment
+HIT_MIN_ID = 70.0       # % identity for HIT. Query and subject are the SAME species, so a true ortholog is normally
+                        # >90% identical; 35-70% is almost always a different paralog (e.g. another ABC-transporter ATPase).
+DIVERGENT_MIN_ID = 35.0  # 35-70% identity with good coverage: DIVERGENT (reported, never counted as rescued)
 BLAST_OUTFMT = "6 sseqid sstart send pident qcovs evalue bitscore"
 DATASETS_URL = "https://api.ncbi.nlm.nih.gov/datasets/v2/genome/accession/{acc}/download"
 
@@ -56,14 +58,20 @@ def parse_blast(text: str) -> list:
     return hits
 
 
-def classify_hits(hits: list, min_cov: float = HIT_MIN_COV, min_id: float = HIT_MIN_ID) -> tuple:
-    """-> (call, best_hit_dict_or_None). HIT needs both coverage and identity; anything else with a hit is WEAK_HIT
-    (possible pseudogene, truncated or very divergent copy: look at it by hand)."""
+def classify_hits(hits: list, min_cov: float = HIT_MIN_COV, min_id: float = HIT_MIN_ID,
+                  divergent_id: float = DIVERGENT_MIN_ID) -> tuple:
+    """-> (call, best_hit_dict_or_None).
+    HIT        coverage >= min_cov and identity >= min_id  (same-species ortholog: counted as rescued)
+    DIVERGENT  coverage >= min_cov and divergent_id <= identity < min_id  (probably a paralog; NOT counted)
+    WEAK_HIT   anything else with a hit (partial / pseudogene / very divergent; look by hand)
+    NO_HIT     nothing returned"""
     if not hits:
         return "NO_HIT", None
     best = max(hits, key=lambda h: h["bitscore"])
     if best["qcov"] >= min_cov and best["pident"] >= min_id:
         return "HIT", best
+    if best["qcov"] >= min_cov and best["pident"] >= divergent_id:
+        return "DIVERGENT", best
     return "WEAK_HIT", best
 
 
@@ -235,7 +243,8 @@ def summarize_gene(confirm_df: pd.DataFrame, gene: str) -> dict:
     miss = d[(d["Role"] == "missing") & (~d["Call"].isin(["NOT_SEARCHED"]))]
     searched = miss[~miss["Call"].isin(["ERROR", "NO_ASSEMBLY"])]
     return {"control_ok": ctl_ok, "searched": len(searched), "unsearched_errors": len(miss) - len(searched),
-            "hit": int((searched["Call"] == "HIT").sum()), "weak": int((searched["Call"] == "WEAK_HIT").sum()),
+            "hit": int((searched["Call"] == "HIT").sum()), "divergent": int((searched["Call"] == "DIVERGENT").sum()),
+            "weak": int((searched["Call"] == "WEAK_HIT").sum()),
             "none": int((searched["Call"] == "NO_HIT").sum())}
 
 
@@ -245,6 +254,7 @@ def apply_confirmation(wake_df: pd.DataFrame, confirm_df: pd.DataFrame) -> pd.Da
     out = wake_df.copy()
     out["tBLASTn_Checked"] = ""
     out["tBLASTn_Rescued"] = 0
+    out["tBLASTn_Divergent"] = 0
     out["tBLASTn_Control"] = ""
     for i, r in out.iterrows():
         s = summarize_gene(confirm_df, r["Gene"])
@@ -254,6 +264,7 @@ def apply_confirmation(wake_df: pd.DataFrame, confirm_df: pd.DataFrame) -> pd.Da
         out.at[i, "tBLASTn_Control"] = "ok" if s["control_ok"] else "FAILED"
         # Only trust a rescue when the positive control worked.
         out.at[i, "tBLASTn_Rescued"] = s["hit"] if s["control_ok"] else 0
+        out.at[i, "tBLASTn_Divergent"] = s["divergent"]
         if "Evidence_Type" in out.columns and "tBLASTn" not in str(r.get("Evidence_Type", "")):
             out.at[i, "Evidence_Type"] = str(r.get("Evidence_Type", "")) + "; tBLASTn-checked on missing genomes"
     return out

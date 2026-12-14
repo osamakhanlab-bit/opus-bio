@@ -21,7 +21,12 @@ if not hasattr(opus_export, "build_batch_zip"):
 if not hasattr(opus_verify, "verify_concordance"):
     opus_verify = importlib.reload(opus_verify)
 
+if not hasattr(opus_export, "build_organism_zip"):
+    opus_export = importlib.reload(opus_export)
+
 _STALE_MODULES = []
+if not hasattr(opus_export, "build_organism_zip"):
+    _STALE_MODULES.append("opus_export.py (missing build_organism_zip)")
 if getattr(be, "OPUS_VERSION", "") != "1.6.0":
     _STALE_MODULES.append(f"bio_engine.py (loaded {getattr(be, 'OPUS_VERSION', 'unknown')}, expected 1.6.0)")
 if not hasattr(opus_export, "build_batch_zip"):
@@ -521,6 +526,8 @@ defaults = {
     "primer_template": "",
     "verify_online_df": None,
     "confirm_df": None,
+    "batch_confirm": True,
+    "batch_max_genomes": 10,
     "last_full_run_summary": "",
 }
 for k, v in defaults.items():
@@ -745,11 +752,21 @@ def build_gemini_dossier() -> str:
 
     if not st.session_state["wake_df"].empty:
         worg = st.session_state["wake_organism"] or st.session_state["target_organism"]
-        cols_keep = [c for c in ["Organism", "Substrate_or_Axis", "Gene", "Example_Locus", "Locus_Choice_Basis", "KO_ID", "Strains", "Conservation_%", "Alt_Route", "Alt_Route_Strains", "Biological_Role", "Status", "tBLASTn_Checked", "tBLASTn_Rescued"] if c in st.session_state["wake_df"].columns]
+        cols_keep = [c for c in ["Organism", "Substrate_or_Axis", "Gene", "Example_Locus", "Locus_Choice_Basis", "KO_ID", "Strains", "Conservation_%", "Alt_Route", "Alt_Route_Strains", "Biological_Role", "Status", "tBLASTn_Checked", "tBLASTn_Rescued", "tBLASTn_Divergent"] if c in st.session_state["wake_df"].columns]
         lines += [
             f"## 2. Wake-and-Lyse KEGG Ortholog (KO) Presence — {worg} (`{st.session_state['wake_total_strains']}` Complete Genomes in KEGG)",
             "> **Scope Note:** Measures universal KEGG KO presence across complete genomes in KEGG only—does NOT prove universal substrate utilization or physiological awakening in unsequenced clinical MDR isolates.",
             be.df_to_md(st.session_state["wake_df"][cols_keep]),
+            "",
+        ]
+
+    if st.session_state.get("confirm_df") is not None and not st.session_state["confirm_df"].empty:
+        lines += [
+            "## 2b. tBLASTn Confirmation of Variable KOs (per genome)",
+            "> HIT = near-identical (>=70%) full-length match in the raw genome DNA (probable annotation gap). DIVERGENT = 35-70% identity "
+            "(probably a paralog, not counted). The `control` row is a genome that HAS the KO; if it does not hit, the run is not trustworthy. "
+            "A hit shows the sequence is present, not that it is expressed or functional.",
+            be.df_to_md(st.session_state["confirm_df"]),
             "",
         ]
 
@@ -823,7 +840,17 @@ def collect_fasta() -> str:
     return "\n".join(parts)
 
 
-def snapshot_current_run(label: str, online_ran: bool) -> dict:
+def run_confirmation_current(scope: str, max_genomes: int, genes=None, progress=None):
+    """tBLASTn confirmation for the organism currently in the session; stores results and annotates the KO table."""
+    wdf = st.session_state["wake_df"]
+    cdf = opus_confirm.confirm_variable_kos(wdf, scope=scope, max_genomes=int(max_genomes), genes=genes or None, progress=progress)
+    if not cdf.empty:
+        st.session_state["confirm_df"] = cdf
+        st.session_state["wake_df"] = opus_confirm.apply_confirmation(wdf, cdf)
+    return cdf
+
+
+def snapshot_current_run(label: str, online_ran: bool, confirm_status: str = "no") -> dict:
     """Freeze everything the current session holds for one organism (dossier, table, JSON, FASTA)."""
     import json as _j
     st_ = st.session_state
@@ -841,7 +868,8 @@ def snapshot_current_run(label: str, online_ran: bool) -> dict:
         notes.append(f"closed-loop JSON skipped ({e})")
     return {
         "label": label, "organism": st_["target_organism"], "counts": vdf["Status"].value_counts().to_dict(),
-        "online_ran": online_ran, "notes": notes, "dossier_md": build_gemini_dossier(),
+        "online_ran": online_ran, "confirm_status": confirm_status, "notes": notes, "dossier_md": build_gemini_dossier(),
+        "tblastn_csv": (st_["confirm_df"].to_csv(index=False) if st_.get("confirm_df") is not None and not st_["confirm_df"].empty else ""),
         "table_csv": wdf.to_csv(index=False) if wdf is not None and not wdf.empty else "",
         "json_text": json_text, "fasta": collect_fasta(), "wake_df": wdf.copy() if wdf is not None else pd.DataFrame(),
     }
@@ -863,7 +891,7 @@ def _persist_batch_progress(results: list):
 
 
 def run_batch_scan(presets: list):
-    """Complete search + online cross-check for every preset, one after another, saving the ZIP after each organism.
+    """Complete search + online cross-check + (optional) tBLASTn confirmation for every preset, one after another, saving the ZIP after each organism.
     A failure in one organism is recorded and the scan carries on with the next."""
     results = []
     st.session_state["batch_results"] = []
@@ -885,7 +913,24 @@ def run_batch_scan(presets: list):
             except Exception:
                 on = pd.DataFrame()
             st.session_state["verify_online_df"] = on if not on.empty else None
-            results.append(snapshot_current_run(label, online_ran=not on.empty))
+            confirm_status = "not requested"
+            if st.session_state.get("batch_confirm", True):
+                if not opus_confirm.blast_available():
+                    confirm_status = "skipped: BLAST+ (tblastn) not installed"
+                elif opus_confirm.select_targets(st.session_state["wake_df"], "variable").empty:
+                    confirm_status = "nothing to confirm (no variable KOs)"
+                else:
+                    bar.progress((i + 0.8) / len(presets), text=f"[{i + 1}/{len(presets)}] {full}: tBLASTn confirmation (downloads genomes, slow)...")
+                    try:
+                        cdf = run_confirmation_current("variable", st.session_state.get("batch_max_genomes", 10))
+                        if cdf.empty:
+                            confirm_status = "no result"
+                        else:
+                            n_err = int(cdf["Call"].isin(["ERROR", "NO_ASSEMBLY"]).sum())
+                            confirm_status = "yes" + (f" ({n_err} genome(s) errored)" if n_err else "")
+                    except Exception as ce:
+                        confirm_status = f"failed: {type(ce).__name__}: {ce}"[:160]
+            results.append(snapshot_current_run(label, online_ran=not on.empty, confirm_status=confirm_status))
         except Exception as e:
             results.append({"label": label, "organism": full, "error": f"{type(e).__name__}: {e}"})
         _persist_batch_progress(results)
@@ -910,9 +955,15 @@ with st.sidebar:
         for _col, (_label, _full) in zip(st.columns(2), PRESET_ORGANISMS[_i:_i + 2]):
             if _col.button(_label, use_container_width=True):
                 st.session_state["target_organism"] = _full
-    if st.button("SCAN ALL 6 PRESETS + CROSS-CHECK", type="primary", use_container_width=True,
-                 help="Runs the complete search and the online UniProt + KEGG cross-check for every preset, "
-                      "then offers one ZIP with all dossiers. Takes several minutes: keep this page open."):
+    st.session_state["batch_confirm"] = st.checkbox(
+        "Include tBLASTn confirmation in the scan", value=st.session_state.get("batch_confirm", True),
+        help="After the cross-check, searches the raw DNA of KEGG genomes that lack a variable KO. Needs BLAST+ (tblastn); "
+             "downloads genomes, so the scan takes noticeably longer.")
+    st.session_state["batch_max_genomes"] = int(st.number_input(
+        "Max missing genomes per KO (tBLASTn)", min_value=1, max_value=60, value=int(st.session_state.get("batch_max_genomes", 10)), step=1))
+    if st.button("SCAN ALL 6 PRESETS + CROSS-CHECK + tBLASTn", type="primary", use_container_width=True,
+                 help="Runs the complete search, the online UniProt + KEGG cross-check and (if ticked) the tBLASTn confirmation "
+                      "for every preset, then offers one ZIP with all dossiers and tBLASTn results. Takes many minutes: keep this page open."):
         st.session_state["_run_batch"] = True
     if st.session_state.get("batch_results"):
         st.caption(f"Last all-organism scan: {sum(1 for r in st.session_state['batch_results'] if not r.get('error'))}"
@@ -946,7 +997,7 @@ with st.sidebar:
     st.caption(
         "Searches the raw DNA of every KEGG genome that lacks a KO, using a protein from a genome that has it, so a gene "
         "that was never annotated (typical for very short ORFs such as rmf) is not mistaken for a deletion. "
-        "Needs BLAST+ (tblastn) on this machine; downloads one genome per strain, so it is slow."
+        "Counts a genome as rescued only for a near-identical (>=70%) full-length hit; 35-70% is reported as DIVERGENT (probably a paralog). Needs BLAST+ (tblastn) on this machine; downloads one genome per strain, so it is slow."
     )
     _cc1, _cc2, _cc3 = st.columns([1.2, 1, 1])
     _scope = _cc1.selectbox("KOs to check", ["variable", "all_missing"], index=0,
@@ -963,19 +1014,18 @@ with st.sidebar:
             def _prog(msg, i, n):
                 _bar.progress(min(1.0, (i + 1) / max(n, 1)), text=msg)
             with st.spinner("Downloading genomes and running tBLASTn..."):
-                _cdf = opus_confirm.confirm_variable_kos(
-                    _wdf_now, scope=_scope, max_genomes=int(_maxg), genes=_gene_pick or None, progress=_prog)
+                _cdf = run_confirmation_current(_scope, int(_maxg), _gene_pick or None, _prog)
             _bar.empty()
             if _cdf.empty:
                 st.warning("Nothing to confirm for this selection.")
             else:
-                st.session_state["confirm_df"] = _cdf
-                st.session_state["wake_df"] = opus_confirm.apply_confirmation(_wdf_now, _cdf)
                 _vdf = current_verification()
                 st.caption(opus_verify.summarize(_vdf))
     if st.session_state.get("confirm_df") is not None:
         with st.expander("tBLASTn results (per genome)"):
             st.dataframe(st.session_state["confirm_df"], use_container_width=True, hide_index=True)
+            st.download_button("DOWNLOAD tBLASTn RESULTS (.CSV)", data=st.session_state["confirm_df"].to_csv(index=False),
+                               file_name=f"OPUS_tBLASTn_{datetime.date.today()}.csv", mime="text/csv")
     with st.expander("Show verification checks"):
         st.dataframe(_vdf, use_container_width=True, hide_index=True)
 
@@ -992,6 +1042,21 @@ with st.sidebar:
             use_container_width=True,
             help="Every preset organism: dossier, KO table, closed-loop JSON, sequences, plus a cross-organism KO matrix and a summary.",
         )
+
+    _cdf_now = st.session_state.get("confirm_df")
+    _wdf_exp = st.session_state["wake_df"]
+    st.download_button(
+        "DOWNLOAD DOSSIER + tBLASTn (.ZIP)",
+        data=opus_export.build_organism_zip(
+            st.session_state["target_organism"], be.OPUS_VERSION, be.utc_now_str(), dossier_md,
+            ko_csv=_wdf_exp.to_csv(index=False) if not _wdf_exp.empty else "",
+            tblastn_csv=_cdf_now.to_csv(index=False) if _cdf_now is not None and not _cdf_now.empty else "",
+            fasta=collect_fasta()),
+        file_name=f"OPUS_v{be.OPUS_VERSION}_{re.sub(r'[^a-z0-9]+', '-', st.session_state['target_organism'].lower()).strip('-')}_{datetime.date.today()}.zip",
+        mime="application/zip",
+        use_container_width=True,
+        help="One file: dossier (.md), KO table (.csv), tBLASTn per-genome results (.csv) and sequences (.fasta).",
+    )
 
     st.download_button(
         "DOWNLOAD DOSSIER (.MD)",

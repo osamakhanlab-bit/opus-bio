@@ -9,6 +9,11 @@ Pre-lab discovery workbench (NCBI, BacDive, KEGG, Primer3, phage screening) for 
   A genome that HAS the KO is searched as a positive control; if it does not hit, nothing is counted as rescued.
 - New KO-table columns `tBLASTn_Checked` (searched/missing), `tBLASTn_Rescued`, `tBLASTn_Control`. KEGG counts are never
   rewritten. The closed-loop prior counts rescued genomes as supported. New `tBLASTn` rows in the verification table.
+- **Scan-all now runs tBLASTn too** (sidebar checkbox, on by default, with a cap on genomes per KO). Per organism the ZIP gets
+  `tblastn_results.csv`; the summary has a `tBLASTn` column; the cross-organism matrix shows `(tBLASTn +N)` where genomes were
+  rescued. If BLAST+ is missing, the scan still finishes and records "skipped" instead of failing. KOs absent from EVERY genome
+  have no query protein, so they cannot be searched.
+- **One-tap export:** *DOWNLOAD DOSSIER + tBLASTn (.ZIP)* = dossier, KO table, per-genome tBLASTn results and sequences.
 - Requires NCBI BLAST+ (`tblastn`): `packages.txt` lists `ncbi-blast+` for Streamlit Cloud. It downloads one genome per
   missing strain (capped per KO, default 10), so it is slow and is NOT part of the 6-organism batch scan.
 - A hit means "a homolog is present", not "the gene is functional": check the reading frame, and note that KOs shared by

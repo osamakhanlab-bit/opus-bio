@@ -224,6 +224,8 @@ def cross_organism_long(results: list) -> pd.DataFrame:
                 "Substrate_or_Axis": x["Substrate_or_Axis"], "Gene": x["Gene"], "KO_ID": x["KO_ID"],
                 "Strains": x["Strains"], "Conservation_%": x["Conservation_%"],
                 "Route_Call": x.get("Route_Call", ""), "Alt_Route_Strains": x.get("Alt_Route_Strains", ""),
+                "tBLASTn_Checked": x.get("tBLASTn_Checked", ""), "tBLASTn_Rescued": x.get("tBLASTn_Rescued", 0),
+                "tBLASTn_Divergent": x.get("tBLASTn_Divergent", 0),
             })
     return pd.DataFrame(rows)
 
@@ -242,6 +244,12 @@ def cross_organism_matrix(results: list) -> pd.DataFrame:
             a, b = alt.split("/")
             if b.isdigit() and int(b) and a.isdigit() and int(a):
                 txt += f" (alt {100.0 * int(a) / int(b):.0f})"
+        try:
+            resc = int(x.get("tBLASTn_Rescued", 0) or 0)
+        except (ValueError, TypeError):
+            resc = 0
+        if resc > 0:
+            txt += f" (tBLASTn +{resc})"
         return txt
 
     long = long.drop_duplicates(subset=["Organism", "Substrate_or_Axis", "Gene"], keep="first").copy()
@@ -256,20 +264,21 @@ def cross_organism_matrix(results: list) -> pd.DataFrame:
 def batch_summary_markdown(results: list, version: str, stamp: str) -> str:
     lines = [f"# OPUS {version} - all-organism scan", f"- Generated: {stamp}",
              "- Each organism ran the complete search (all tabs) followed by the online UniProt + KEGG cross-check.",
+             "- Where BLAST+ was available, KOs that KEGG finds in only some genomes were also searched by tBLASTn in the raw DNA of the missing genomes (column tBLASTn; per-genome results in each folder's tblastn_results.csv).",
              "- PASS = no contradiction found by an independent check; it is not experimental proof.", "",
-             "| Organism | FAIL | WARN | PASS | INFO | SKIP | Online cross-check | Note |",
-             "|:--|--:|--:|--:|--:|--:|:--|:--|"]
+             "| Organism | FAIL | WARN | PASS | INFO | SKIP | Online cross-check | tBLASTn | Note |",
+             "|:--|--:|--:|--:|--:|--:|:--|:--|:--|"]
     for r in results:
         name = r.get("organism") or r.get("label", "?")
         if r.get("error"):
-            lines.append(f"| {name} | - | - | - | - | - | not run | FAILED: {r['error']} |")
+            lines.append(f"| {name} | - | - | - | - | - | not run | not run | FAILED: {r['error']} |")
             continue
         c = r.get("counts", {})
         note = "; ".join(r.get("notes", [])) or ""
         lines.append(f"| {name} | {c.get('FAIL', 0)} | {c.get('WARN', 0)} | {c.get('PASS', 0)} | {c.get('INFO', 0)} | "
-                     f"{c.get('SKIP', 0)} | {'yes' if r.get('online_ran') else 'no'} | {note} |")
+                     f"{c.get('SKIP', 0)} | {'yes' if r.get('online_ran') else 'no'} | {r.get('confirm_status', 'no')} | {note} |")
     lines += ["", "Files: `01_cross_organism_KO_matrix.csv` (read this first), `02_cross_organism_KO_long.csv`, "
-              "and one folder per organism with dossier, KO table, closed-loop JSON and sequences.",
+              "and one folder per organism with dossier, KO table, tBLASTn results, closed-loop JSON and sequences.",
               "", "Read FAIL rows first, then WARN rows, in each organism's dossier (section 0)."]
     return "\n".join(lines) + "\n"
 
@@ -295,8 +304,28 @@ def build_batch_zip(results: list, version: str, stamp: str) -> bytes:
             z.writestr(f"{root}/{slug}/dossier.md", r.get("dossier_md", ""))
             if r.get("table_csv"):
                 z.writestr(f"{root}/{slug}/ko_table.csv", r["table_csv"])
+            if r.get("tblastn_csv"):
+                z.writestr(f"{root}/{slug}/tblastn_results.csv", r["tblastn_csv"])
             if r.get("json_text"):
                 z.writestr(f"{root}/{slug}/closedloop.json", r["json_text"])
             if r.get("fasta"):
                 z.writestr(f"{root}/{slug}/sequences.fasta", r["fasta"])
+    return buf.getvalue()
+
+
+def build_organism_zip(organism: str, version: str, stamp: str, dossier_md: str, ko_csv: str = "",
+                       tblastn_csv: str = "", json_text: str = "", fasta: str = "") -> bytes:
+    """One-tap package for the CURRENT organism: dossier + KO table + tBLASTn per-genome results (+ JSON, FASTA)."""
+    root = f"OPUS_v{version}_{_slug(organism)}_{stamp[:10]}"
+    buf = io.BytesIO()
+    with zipfile.ZipFile(buf, "w", zipfile.ZIP_DEFLATED) as z:
+        z.writestr(f"{root}/dossier.md", dossier_md)
+        if ko_csv:
+            z.writestr(f"{root}/ko_table.csv", ko_csv)
+        z.writestr(f"{root}/tblastn_results.csv",
+                   tblastn_csv if tblastn_csv else "tBLASTn confirmation has not been run for this organism.\n")
+        if json_text:
+            z.writestr(f"{root}/closedloop.json", json_text)
+        if fasta:
+            z.writestr(f"{root}/sequences.fasta", fasta)
     return buf.getvalue()
