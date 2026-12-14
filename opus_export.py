@@ -5,11 +5,7 @@ same keys as st.session_state.
 """
 from __future__ import annotations
 import datetime
-import io
 import re
-import zipfile
-
-import pandas as pd
 
 import bio_engine as be
 from opus_schema import Round, SCHEMA_VERSION
@@ -47,19 +43,6 @@ def _kegg_profile(wake_df, total):
     return rows
 
 
-def _effective_support(r) -> float:
-    """Fraction of genomes with the primary KO OR a recorded alternative route, whichever is higher.
-    Without this an organism that uses another route (e.g. S. aureus pdhA/pdhB) gets a prior of 0."""
-    primary = float(r["Conservation_%"])
-    alt = str(r.get("Alt_Route_Strains", "") or "")
-    try:
-        a, b = alt.split("/")
-        alt_pct = 100.0 * int(a) / int(b) if int(b) else 0.0
-    except ValueError:
-        alt_pct = 0.0
-    return max(primary, alt_pct)
-
-
 def _wake_priors(wake_df, isolate_id):
     priors = []
     if wake_df is None or wake_df.empty:
@@ -67,7 +50,7 @@ def _wake_priors(wake_df, isolate_id):
     for substrate, grp in wake_df.groupby("Substrate_or_Axis", sort=False):
         if substrate in _SUBSTRATE_AXES_EXCLUDED:
             continue
-        support = round(float(grp.apply(_effective_support, axis=1).mean()) / 100.0, 3)
+        support = round(float(grp["Conservation_%"].mean()) / 100.0, 3)
         priors.append({
             "isolate_id": isolate_id,
             "substrates": [{"name": substrate, "ko_basis": [str(k) for k in grp["KO_ID"]]}],
@@ -197,97 +180,3 @@ def build_round(state, *, parent_run_id=None, iteration=1) -> dict:
     }
     doc["warnings"] = _warnings(doc)
     return Round.model_validate(doc).model_dump(mode="json")
-
-
-# ------------------------------------------------------------------------------------------------
-# All-organism batch export
-# ------------------------------------------------------------------------------------------------
-def cross_organism_long(results: list) -> pd.DataFrame:
-    """One row per organism x KO gene, from every successful run."""
-    rows = []
-    for r in results:
-        wdf = r.get("wake_df")
-        if wdf is None or len(wdf) == 0:
-            continue
-        for _, x in wdf.iterrows():
-            rows.append({
-                "Organism": r.get("organism", r.get("label", "")),
-                "Substrate_or_Axis": x["Substrate_or_Axis"], "Gene": x["Gene"], "KO_ID": x["KO_ID"],
-                "Strains": x["Strains"], "Conservation_%": x["Conservation_%"],
-                "Route_Call": x.get("Route_Call", ""), "Alt_Route_Strains": x.get("Alt_Route_Strains", ""),
-            })
-    return pd.DataFrame(rows)
-
-
-def cross_organism_matrix(results: list) -> pd.DataFrame:
-    """Genes as rows, organisms as columns, cell = % of KEGG genomes with the primary KO,
-    plus '(alt N%)' where an alternative route exists. The table to read for cross-pathogen patterns."""
-    long = cross_organism_long(results)
-    if long.empty:
-        return pd.DataFrame()
-
-    def cell(x):
-        txt = f"{float(x['Conservation_%']):g}"
-        alt = str(x.get("Alt_Route_Strains", "") or "")
-        if "/" in alt:
-            a, b = alt.split("/")
-            if b.isdigit() and int(b) and a.isdigit() and int(a):
-                txt += f" (alt {100.0 * int(a) / int(b):.0f})"
-        return txt
-
-    long = long.drop_duplicates(subset=["Organism", "Substrate_or_Axis", "Gene"], keep="first").copy()
-    long["cell"] = long.apply(cell, axis=1)
-    order = list(dict.fromkeys(zip(long["Substrate_or_Axis"], long["Gene"])))
-    mat = long.pivot(index=["Substrate_or_Axis", "Gene"], columns="Organism", values="cell")
-    mat = mat.reindex(pd.MultiIndex.from_tuples(order, names=["Substrate_or_Axis", "Gene"]))
-    cols = list(dict.fromkeys(long["Organism"]))
-    return mat[cols].fillna("n/a").reset_index()
-
-
-def batch_summary_markdown(results: list, version: str, stamp: str) -> str:
-    lines = [f"# OPUS {version} - all-organism scan", f"- Generated: {stamp}",
-             "- Each organism ran the complete search (all tabs) followed by the online UniProt + KEGG cross-check.",
-             "- PASS = no contradiction found by an independent check; it is not experimental proof.", "",
-             "| Organism | FAIL | WARN | PASS | INFO | SKIP | Online cross-check | Note |",
-             "|:--|--:|--:|--:|--:|--:|:--|:--|"]
-    for r in results:
-        name = r.get("organism") or r.get("label", "?")
-        if r.get("error"):
-            lines.append(f"| {name} | - | - | - | - | - | not run | FAILED: {r['error']} |")
-            continue
-        c = r.get("counts", {})
-        note = "; ".join(r.get("notes", [])) or ""
-        lines.append(f"| {name} | {c.get('FAIL', 0)} | {c.get('WARN', 0)} | {c.get('PASS', 0)} | {c.get('INFO', 0)} | "
-                     f"{c.get('SKIP', 0)} | {'yes' if r.get('online_ran') else 'no'} | {note} |")
-    lines += ["", "Files: `01_cross_organism_KO_matrix.csv` (read this first), `02_cross_organism_KO_long.csv`, "
-              "and one folder per organism with dossier, KO table, closed-loop JSON and sequences.",
-              "", "Read FAIL rows first, then WARN rows, in each organism's dossier (section 0)."]
-    return "\n".join(lines) + "\n"
-
-
-def build_batch_zip(results: list, version: str, stamp: str) -> bytes:
-    """Zip of every organism's dossier/table/JSON/FASTA plus the cross-organism comparison tables."""
-    root = f"OPUS_v{version}_AllOrganisms_{stamp[:10]}"
-    buf = io.BytesIO()
-    with zipfile.ZipFile(buf, "w", zipfile.ZIP_DEFLATED) as z:
-        z.writestr(f"{root}/00_SUMMARY.md", batch_summary_markdown(results, version, stamp))
-        mat = cross_organism_matrix(results)
-        z.writestr(f"{root}/01_cross_organism_KO_matrix.csv", mat.to_csv(index=False) if not mat.empty else "No successful runs\n")
-        long = cross_organism_long(results)
-        z.writestr(f"{root}/02_cross_organism_KO_long.csv", long.to_csv(index=False) if not long.empty else "No successful runs\n")
-        used = set()
-        for r in results:
-            if r.get("error"):
-                continue
-            slug = _slug(r.get("organism") or r.get("label"))
-            while slug in used:
-                slug += "-2"
-            used.add(slug)
-            z.writestr(f"{root}/{slug}/dossier.md", r.get("dossier_md", ""))
-            if r.get("table_csv"):
-                z.writestr(f"{root}/{slug}/ko_table.csv", r["table_csv"])
-            if r.get("json_text"):
-                z.writestr(f"{root}/{slug}/closedloop.json", r["json_text"])
-            if r.get("fasta"):
-                z.writestr(f"{root}/{slug}/sequences.fasta", r["fasta"])
-    return buf.getvalue()

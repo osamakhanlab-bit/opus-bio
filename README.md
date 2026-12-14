@@ -1,25 +1,6 @@
-# OPUS 1.5.0 — Organism Profiling & Unified Sequence System
+# OPUS 1.3.2 — Organism Profiling & Unified Sequence System
 
 Pre-lab discovery workbench (NCBI, BacDive, KEGG, Primer3, phage screening) for the Wake-and-Lyse project.
-
-## What's new in 1.5.0
-- **SCAN ALL 6 PRESETS + CROSS-CHECK** (sidebar, under Quick Presets): runs the complete search AND the online
-  UniProt + KEGG cross-check for P. aeruginosa, A. baumannii, E. coli, K. pneumoniae, S. aureus and M. tuberculosis,
-  one after another. One organism failing is recorded and the scan continues. It takes several minutes: keep the page open.
-- **DOWNLOAD ALL ORGANISMS (.ZIP)** (Export Workflow): one folder per organism (dossier, KO table, closed-loop JSON,
-  sequences) plus `00_SUMMARY.md` and `01_cross_organism_KO_matrix.csv` (genes x organisms, with alternative routes).
-
-## What's new in 1.4.0
-- **Genotype-vs-phenotype check:** KO routes are compared with BacDive's positive carbon sources (`Genotype-Phenotype`
-  rows in the verification table). A BacDive positive with no KO route is flagged DISCORDANT.
-- **Route-aware KO table:** `Alt_Route`, `Alt_Route_Strains`, `Route_Call`; "Absent in KEGG set" replaced by wording that
-  says the *route* was not found, not that the substrate cannot be used. `aceE` also checks pdhA/pdhB; mannitol also
-  checks the PTS and mannitol-1-phosphate dehydrogenase. Alternative-route KO IDs are re-verified by the online check.
-- `mtlK` hits that are really the maltose transporter (MalK) are warned about; `rmf` "variable" carries a short-ORF warning.
-- **Diverse strain picking** for the cross-strain alignment (spread sample, then the most divergent), instead of the
-  first three (near-identical) KEGG genomes.
-- BacDive carbon list kept in full for checks (display still capped at 25). Closed-loop priors use the best of primary
-  and alternative route.
 
 ## What's new in 1.3.8
 - Closed-loop `warnings`: the low-hypothetical-% message no longer says to "treat annotation as unreliable"; it says the
