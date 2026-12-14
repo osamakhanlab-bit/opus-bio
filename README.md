@@ -2,6 +2,12 @@
 
 Pre-lab discovery workbench (NCBI, BacDive, KEGG, Primer3, phage screening) for the Wake-and-Lyse project.
 
+## What's new in 1.3.6
+- **Stale-cache bug fixed.** The app cached every NCBI/BacDive/KEGG/phage result for 1 hour keyed only on the
+  organism name, so after upgrading OPUS it kept serving results fetched by the OLD code (same "Retrieved" time,
+  old KEGG table, old phage scan). The code version is now part of every cache key.
+- If you ever need a forced refresh on the same version: Streamlit menu (top right) > Clear cache, or press `C`.
+
 ## What's new in 1.3.5
 - **Example locus now resolves to the right paralog.** One KO can cover several genes in one genome
   (K01775 covers the biosynthetic racemase *alr* AND the catabolic *dadX*); KEGG returns them in an

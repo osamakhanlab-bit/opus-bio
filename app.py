@@ -288,39 +288,70 @@ UNIFIED_BG_SVG = (
 # ------------------------------------------------------------------------------
 # CACHED API WRAPPERS (1-HOUR TTL)
 # ------------------------------------------------------------------------------
+# st.cache_data keys on the arguments and the wrapper's own source, NOT on the code it calls.
+# Before 1.3.6 an upgraded OPUS kept serving results fetched by the OLD code for up to an hour.
+# Every cached call now carries be.OPUS_VERSION as an argument, so a new version always refetches.
 @st.cache_data(ttl=3600, show_spinner=False)
-def cached_resolve_org(org: str, email: str):
+def _c_resolve_org(org: str, email: str, ver: str):
     return be.resolve_organism_name(org, email=email)
 
 
 @st.cache_data(ttl=3600, show_spinner=False)
-def cached_ncbi_summary(org: str, email: str):
+def _c_ncbi_summary(org: str, email: str, ver: str):
     return be.fetch_ncbi_genome_summary(org, email)
 
 
 @st.cache_data(ttl=3600, show_spinner=False)
-def cached_bacdive(org: str):
+def _c_bacdive(org: str, ver: str):
     return be.fetch_bacdive_profile(org)
 
 
 @st.cache_data(ttl=3600, show_spinner=False)
-def cached_kegg_pathways(org: str):
+def _c_kegg_pathways(org: str, ver: str):
     return be.fetch_kegg_organism_pathways(org)
 
 
 @st.cache_data(ttl=3600, show_spinner=False)
-def cached_wake_conservation(org: str):
+def _c_wake_conservation(org: str, ver: str):
     return be.run_wake_and_lyse_conservation(org)
 
 
 @st.cache_data(ttl=3600, show_spinner=False)
-def cached_phage_search(host: str, email: str):
+def _c_phage_search(host: str, email: str, ver: str):
     return be.search_genbank_phages(host, retmax=10, email=email)
 
 
 @st.cache_data(ttl=3600, show_spinner=False)
-def cached_phage_scan(acc: str, email: str):
+def _c_phage_scan(acc: str, email: str, ver: str):
     return be.scan_phage_genbank(acc, email)
+
+
+def cached_resolve_org(org, email):
+    return _c_resolve_org(org, email, be.OPUS_VERSION)
+
+
+def cached_ncbi_summary(org, email):
+    return _c_ncbi_summary(org, email, be.OPUS_VERSION)
+
+
+def cached_bacdive(org):
+    return _c_bacdive(org, be.OPUS_VERSION)
+
+
+def cached_kegg_pathways(org):
+    return _c_kegg_pathways(org, be.OPUS_VERSION)
+
+
+def cached_wake_conservation(org):
+    return _c_wake_conservation(org, be.OPUS_VERSION)
+
+
+def cached_phage_search(host, email):
+    return _c_phage_search(host, email, be.OPUS_VERSION)
+
+
+def cached_phage_scan(acc, email):
+    return _c_phage_scan(acc, email, be.OPUS_VERSION)
 
 
 # ------------------------------------------------------------------------------
