@@ -163,10 +163,20 @@ def verify_wake_table(df: pd.DataFrame, total: int) -> list:
     if "N_Loci_Example_Org" in df.columns:
         par = df[df["N_Loci_Example_Org"].fillna(1).astype(int) > 1]
         if not par.empty:
-            out.append(_row("KEGG KO", "One KO, several genes in the same genome", WARN,
-                            "; ".join(f"{r['Gene']}: {int(r['N_Loci_Example_Org'])} loci in {str(r['Example_Locus']).split(':')[0]} "
-                                      f"({r.get('All_Loci_Example_Org', '')})" for _, r in par.iterrows())
-                            + ". Example_Locus is only the first one KEGG returned; confirm it is the paralog this axis means."))
+            def _desc(r):
+                return (f"{r['Gene']}: {int(r['N_Loci_Example_Org'])} loci in {str(r['Example_Locus']).split(':')[0]} "
+                        f"({r.get('All_Loci_Example_Org', '')}) -> used {r['Example_Locus']}")
+            basis = par["Locus_Choice_Basis"] if "Locus_Choice_Basis" in par.columns else pd.Series([""] * len(par), index=par.index)
+            resolved = par[basis.isin(["symbol", "definition"])]
+            unresolved = par[~basis.isin(["symbol", "definition"])]
+            if not resolved.empty:
+                out.append(_row("KEGG KO", "Paralogs present; example locus chosen by KEGG gene symbol", INFO,
+                                "; ".join(_desc(r) for _, r in resolved.iterrows())
+                                + ". The other loci are real paralogs of the same KO; the one used is the one KEGG names after the gene."))
+            if not unresolved.empty:
+                out.append(_row("KEGG KO", "One KO, several genes in the same genome", WARN,
+                                "; ".join(_desc(r) for _, r in unresolved.iterrows())
+                                + ". Example_Locus is only the first one KEGG returned; confirm it is the paralog this axis means."))
     var = df[df["Conservation_%"].astype(float).between(0.1, 99.9)]
     if not var.empty:
         out.append(_row("KEGG KO", "Variable KOs need orthogonal confirmation", INFO,

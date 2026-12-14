@@ -254,3 +254,22 @@ class TestLocusPicker(unittest.TestCase):
             raise RuntimeError("network down")
         loc, basis = be.pick_representative_locus(["pae:PA4930", "pae:PA5302"], "dadX", getter=boom)
         self.assertEqual((loc, basis), ("pae:PA4930", "arbitrary"))
+
+
+class TestParalogWording(unittest.TestCase):
+    def row(self, basis):
+        return pd.DataFrame([{"Gene": "dadX", "KO_ID": "K01775", "Example_Locus": "pae:PA5302", "Strains": "22/22",
+                              "Conservation_%": 100.0, "Missing_Strains": "", "N_Loci_Example_Org": 2,
+                              "All_Loci_Example_Org": "pae:PA4930, pae:PA5302", "Locus_Choice_Basis": basis}])
+
+    def test_resolved_by_symbol_is_info_not_warn(self):
+        out = ov.verify_wake_table(self.row("symbol"), 22)
+        hit = [r for r in out if "Paralogs present" in r["Check"]]
+        self.assertEqual(hit[0]["Status"], ov.INFO)
+        self.assertIn("used pae:PA5302", hit[0]["Detail"])
+        self.assertFalse([r for r in out if r["Check"] == "One KO, several genes in the same genome"])
+
+    def test_arbitrary_still_warns(self):
+        out = ov.verify_wake_table(self.row("arbitrary"), 22)
+        self.assertEqual([r["Status"] for r in out if r["Check"] == "One KO, several genes in the same genome"], [ov.WARN])
+

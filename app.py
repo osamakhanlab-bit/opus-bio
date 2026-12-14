@@ -598,7 +598,7 @@ def build_gemini_dossier() -> str:
 
     if not st.session_state["wake_df"].empty:
         worg = st.session_state["wake_organism"] or st.session_state["target_organism"]
-        cols_keep = [c for c in ["Organism", "Substrate_or_Axis", "Gene", "Example_Locus", "KO_ID", "Strains", "Conservation_%", "Biological_Role", "Status"] if c in st.session_state["wake_df"].columns]
+        cols_keep = [c for c in ["Organism", "Substrate_or_Axis", "Gene", "Example_Locus", "Locus_Choice_Basis", "KO_ID", "Strains", "Conservation_%", "Biological_Role", "Status"] if c in st.session_state["wake_df"].columns]
         lines += [
             f"## 2. Wake-and-Lyse KEGG Ortholog (KO) Presence — {worg} (`{st.session_state['wake_total_strains']}` Complete Genomes in KEGG)",
             "> **Scope Note:** Measures universal KEGG KO presence across complete genomes in KEGG only—does NOT prove universal substrate utilization or physiological awakening in unsequenced clinical MDR isolates.",

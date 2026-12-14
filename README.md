@@ -2,6 +2,10 @@
 
 Pre-lab discovery workbench (NCBI, BacDive, KEGG, Primer3, phage screening) for the Wake-and-Lyse project.
 
+## What's new in 1.3.7
+- The "several genes in one genome" warning no longer says the locus is "only the first KEGG returned" when OPUS
+  actually chose it by KEGG gene symbol; that case is now an INFO row. The dossier KO table shows `Locus_Choice_Basis`.
+
 ## What's new in 1.3.6
 - **Stale-cache bug fixed.** The app cached every NCBI/BacDive/KEGG/phage result for 1 hour keyed only on the
   organism name, so after upgrading OPUS it kept serving results fetched by the OLD code (same "Retrieved" time,
