@@ -2,6 +2,9 @@
 
 Pre-lab discovery workbench (NCBI, BacDive, KEGG, Primer3, phage screening) for the Wake-and-Lyse project.
 
+## What's new in 1.6.1
+- Version bump so a half-updated install is detected: the sidebar warns if `opus_confirm.py` is the old file, and the cache keys refresh.
+
 ## What's new in 1.6.0
 - **tBLASTn confirmation of variable KOs** (`opus_confirm.py`; verification panel > *CONFIRM BY tBLASTn*). For each KO that
   KEGG finds in only some genomes (or, optionally, in none), OPUS searches the raw DNA of every "missing" genome with a protein

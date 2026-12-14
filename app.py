@@ -14,7 +14,7 @@ import opus_verify
 import opus_confirm
 
 # Force reload of helper modules if Streamlit Cloud kept older versions in sys.modules
-if getattr(be, "OPUS_VERSION", "") != "1.6.0":
+if getattr(be, "OPUS_VERSION", "") != "1.6.1":
     be = importlib.reload(be)
 if not hasattr(opus_export, "build_batch_zip"):
     opus_export = importlib.reload(opus_export)
@@ -25,10 +25,12 @@ if not hasattr(opus_export, "build_organism_zip"):
     opus_export = importlib.reload(opus_export)
 
 _STALE_MODULES = []
+if not hasattr(opus_confirm, "DIVERGENT_MIN_ID"):
+    _STALE_MODULES.append("opus_confirm.py (old tBLASTn classifier: 35% identity counted as a hit; replace with 1.6.1)")
 if not hasattr(opus_export, "build_organism_zip"):
     _STALE_MODULES.append("opus_export.py (missing build_organism_zip)")
-if getattr(be, "OPUS_VERSION", "") != "1.6.0":
-    _STALE_MODULES.append(f"bio_engine.py (loaded {getattr(be, 'OPUS_VERSION', 'unknown')}, expected 1.6.0)")
+if getattr(be, "OPUS_VERSION", "") != "1.6.1":
+    _STALE_MODULES.append(f"bio_engine.py (loaded {getattr(be, 'OPUS_VERSION', 'unknown')}, expected 1.6.1)")
 if not hasattr(opus_export, "build_batch_zip"):
     _STALE_MODULES.append("opus_export.py (missing build_batch_zip — fallback active)")
 if not hasattr(opus_verify, "verify_concordance"):
