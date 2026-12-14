@@ -357,7 +357,18 @@ def cached_phage_scan(acc, email):
 # ------------------------------------------------------------------------------
 # SESSION STATE
 # ------------------------------------------------------------------------------
+PRESET_ORGANISMS = [
+    ("P. aeruginosa", "Pseudomonas aeruginosa"),
+    ("A. baumannii", "Acinetobacter baumannii"),
+    ("E. coli", "Escherichia coli"),
+    ("K. pneumoniae", "Klebsiella pneumoniae"),
+    ("S. aureus", "Staphylococcus aureus"),
+    ("M. tuberculosis", "Mycobacterium tuberculosis"),
+]
+
 defaults = {
+    "batch_results": [],
+    "batch_zip": None,
     "target_organism": "Pseudomonas aeruginosa",
     "ncbi_email": "osamakhan.lab@gmail.com",
     "show_bg_anim": True,
@@ -469,14 +480,14 @@ def run_complete_pipeline(raw_org: str):
         for preferred_gene in ("hpf", "dctA", "aceE", "hflX", "dadX"):
             loci = loci_map.get(preferred_gene, [])
             if len(loci) >= 2:
-                recs = be.fetch_kegg_ortholog_records(loci, max_count=3, max_len=4000)
+                recs = be.fetch_kegg_ortholog_records(loci, max_count=3, max_len=4000, diverse=True)
                 if len(recs) >= 2:
                     mat, pair_df = be.compute_pairwise_identity_matrix(recs, mode="global", max_len=4000)
                     st.session_state["align_matrix"] = mat
                     st.session_state["align_pairs"] = pair_df
                     st.session_state["align_fasta"] = "\n".join(f">{r['id']}\n{r['seq']}" for r in recs)
                     aligned_done = True
-                    st.write(f"Aligned {len(recs)} `{preferred_gene}` strain orthologs from KEGG for {resolved_org}.")
+                    st.write(f"Aligned {len(recs)} `{preferred_gene}` strain orthologs from KEGG for {resolved_org} (most divergent of a spread sample).")
                     break
 
         if not aligned_done and len(pdf_phages) >= 2:
@@ -598,7 +609,7 @@ def build_gemini_dossier() -> str:
 
     if not st.session_state["wake_df"].empty:
         worg = st.session_state["wake_organism"] or st.session_state["target_organism"]
-        cols_keep = [c for c in ["Organism", "Substrate_or_Axis", "Gene", "Example_Locus", "Locus_Choice_Basis", "KO_ID", "Strains", "Conservation_%", "Biological_Role", "Status"] if c in st.session_state["wake_df"].columns]
+        cols_keep = [c for c in ["Organism", "Substrate_or_Axis", "Gene", "Example_Locus", "Locus_Choice_Basis", "KO_ID", "Strains", "Conservation_%", "Alt_Route", "Alt_Route_Strains", "Biological_Role", "Status"] if c in st.session_state["wake_df"].columns]
         lines += [
             f"## 2. Wake-and-Lyse KEGG Ortholog (KO) Presence — {worg} (`{st.session_state['wake_total_strains']}` Complete Genomes in KEGG)",
             "> **Scope Note:** Measures universal KEGG KO presence across complete genomes in KEGG only—does NOT prove universal substrate utilization or physiological awakening in unsequenced clinical MDR isolates.",
@@ -664,6 +675,68 @@ def build_gemini_dossier() -> str:
     return "\n".join(lines)
 
 
+def collect_fasta() -> str:
+    parts = []
+    if st.session_state["phage_scan"]:
+        parts.append(st.session_state["phage_scan"]["fasta"])
+    if st.session_state["fusion_result"]:
+        parts.append(st.session_state["fusion_result"]["colabfold_fasta"])
+        parts.append(st.session_state["fusion_result"]["dna_fasta"])
+    if st.session_state["align_fasta"]:
+        parts.append(st.session_state["align_fasta"])
+    return "\n".join(parts)
+
+
+def snapshot_current_run(label: str, online_ran: bool) -> dict:
+    """Freeze everything the current session holds for one organism (dossier, table, JSON, FASTA)."""
+    import json as _j
+    st_ = st.session_state
+    vdf = current_verification()
+    wdf = st_["wake_df"]
+    notes = []
+    if wdf is None or wdf.empty:
+        notes.append("no KEGG KO data")
+    if not st_["phage_scan"]:
+        notes.append("no phage scanned")
+    try:
+        json_text = _j.dumps(opus_export.build_round(st_), indent=2)
+    except Exception as e:
+        json_text = None
+        notes.append(f"closed-loop JSON skipped ({e})")
+    return {
+        "label": label, "organism": st_["target_organism"], "counts": vdf["Status"].value_counts().to_dict(),
+        "online_ran": online_ran, "notes": notes, "dossier_md": build_gemini_dossier(),
+        "table_csv": wdf.to_csv(index=False) if wdf is not None and not wdf.empty else "",
+        "json_text": json_text, "fasta": collect_fasta(), "wake_df": wdf.copy() if wdf is not None else pd.DataFrame(),
+    }
+
+
+def run_batch_scan(presets: list):
+    """Complete search + online cross-check for every preset, one after another, then build one ZIP.
+    A failure in one organism is recorded and the scan carries on with the next."""
+    results = []
+    bar = st.progress(0.0, text="Starting all-organism scan...")
+    for i, (label, full) in enumerate(presets):
+        bar.progress(i / len(presets), text=f"[{i + 1}/{len(presets)}] {full}: complete search")
+        try:
+            run_complete_pipeline(full)
+            _bd = st.session_state["atlas_bacdive"]
+            if st.session_state["wake_df"].empty and st.session_state["atlas_ncbi"] is None and not (_bd and _bd.get("found")):
+                raise RuntimeError("search returned no data (name not resolved or databases unreachable)")
+            bar.progress((i + 0.6) / len(presets), text=f"[{i + 1}/{len(presets)}] {full}: online cross-check")
+            on = opus_verify.run_online(
+                st.session_state["wake_df"],
+                taxon=str((st.session_state.get("atlas_ncbi") or {}).get("tax_id") or ""),
+            )
+            st.session_state["verify_online_df"] = on if not on.empty else None
+            results.append(snapshot_current_run(label, online_ran=not on.empty))
+        except Exception as e:
+            results.append({"label": label, "organism": full, "error": f"{type(e).__name__}: {e}"})
+    bar.progress(1.0, text="All-organism scan finished. Download the ZIP from EXPORT WORKFLOW (sidebar).")
+    st.session_state["batch_results"] = results
+    st.session_state["batch_zip"] = opus_export.build_batch_zip(results, be.OPUS_VERSION, be.utc_now_str())
+
+
 # ------------------------------------------------------------------------------
 # LEFT SIDEBAR
 # ------------------------------------------------------------------------------
@@ -676,21 +749,17 @@ with st.sidebar:
     )
 
     st.markdown("**QUICK PRESETS (CLICK TO LOAD)**")
-    c1, c2 = st.columns(2)
-    if c1.button("P. aeruginosa", use_container_width=True):
-        st.session_state["target_organism"] = "Pseudomonas aeruginosa"
-    if c2.button("A. baumannii", use_container_width=True):
-        st.session_state["target_organism"] = "Acinetobacter baumannii"
-    c3, c4 = st.columns(2)
-    if c3.button("E. coli", use_container_width=True):
-        st.session_state["target_organism"] = "Escherichia coli"
-    if c4.button("K. pneumoniae", use_container_width=True):
-        st.session_state["target_organism"] = "Klebsiella pneumoniae"
-    c5, c6 = st.columns(2)
-    if c5.button("S. aureus", use_container_width=True):
-        st.session_state["target_organism"] = "Staphylococcus aureus"
-    if c6.button("M. tuberculosis", use_container_width=True):
-        st.session_state["target_organism"] = "Mycobacterium tuberculosis"
+    for _i in range(0, len(PRESET_ORGANISMS), 2):
+        for _col, (_label, _full) in zip(st.columns(2), PRESET_ORGANISMS[_i:_i + 2]):
+            if _col.button(_label, use_container_width=True):
+                st.session_state["target_organism"] = _full
+    if st.button("SCAN ALL 6 PRESETS + CROSS-CHECK", type="primary", use_container_width=True,
+                 help="Runs the complete search and the online UniProt + KEGG cross-check for every preset, "
+                      "then offers one ZIP with all dossiers. Takes several minutes: keep this page open."):
+        st.session_state["_run_batch"] = True
+    if st.session_state.get("batch_results"):
+        st.caption(f"Last all-organism scan: {sum(1 for r in st.session_state['batch_results'] if not r.get('error'))}"
+                   f"/{len(st.session_state['batch_results'])} organisms succeeded. Download is under EXPORT WORKFLOW.")
 
     st.divider()
     st.markdown("### VISUAL BACKDROP")
@@ -723,6 +792,16 @@ with st.sidebar:
     st.markdown("### EXPORT WORKFLOW")
     dossier_md = build_gemini_dossier()
 
+    if st.session_state.get("batch_zip"):
+        st.download_button(
+            "DOWNLOAD ALL ORGANISMS (.ZIP)",
+            data=st.session_state["batch_zip"],
+            file_name=f"OPUS_v{be.OPUS_VERSION}_AllOrganisms_{datetime.date.today()}.zip",
+            mime="application/zip",
+            use_container_width=True,
+            help="Every preset organism: dossier, KO table, closed-loop JSON, sequences, plus a cross-organism KO matrix and a summary.",
+        )
+
     st.download_button(
         "DOWNLOAD DOSSIER (.MD)",
         data=dossier_md.encode("utf-8"),
@@ -748,18 +827,11 @@ with st.sidebar:
         use_container_width=True,
     )
 
-    fasta_parts = []
-    if st.session_state["phage_scan"]:
-        fasta_parts.append(st.session_state["phage_scan"]["fasta"])
-    if st.session_state["fusion_result"]:
-        fasta_parts.append(st.session_state["fusion_result"]["colabfold_fasta"])
-        fasta_parts.append(st.session_state["fusion_result"]["dna_fasta"])
-    if st.session_state["align_fasta"]:
-        fasta_parts.append(st.session_state["align_fasta"])
+    _fasta_txt = collect_fasta()
 
     st.download_button(
         "EXPORT SEQUENCES (.FASTA)",
-        data=("\n".join(fasta_parts) if fasta_parts else ">OPUS_Empty\n").encode("utf-8"),
+        data=(_fasta_txt if _fasta_txt else ">OPUS_Empty\n").encode("utf-8"),
         file_name=f"OPUS_Sequences_{datetime.date.today()}.fasta",
         mime="text/plain",
         use_container_width=True,
@@ -821,6 +893,21 @@ run_atlas_clicked = cmd3.button("ATLAS ONLY", use_container_width=True)
 if run_all_clicked and global_org_input.strip():
     run_complete_pipeline(global_org_input.strip())
     st.rerun()
+
+if st.session_state.pop("_run_batch", False):
+    run_batch_scan(PRESET_ORGANISMS)
+    st.rerun()
+
+if st.session_state.get("batch_results"):
+    with st.expander("Last all-organism scan", expanded=False):
+        _rows = []
+        for _r in st.session_state["batch_results"]:
+            _c = _r.get("counts", {})
+            _rows.append({"Organism": _r.get("organism"), "FAIL": _c.get("FAIL", 0), "WARN": _c.get("WARN", 0),
+                          "PASS": _c.get("PASS", 0), "INFO": _c.get("INFO", 0), "SKIP": _c.get("SKIP", 0),
+                          "Cross-check": "yes" if _r.get("online_ran") else "no",
+                          "Note": _r.get("error") or "; ".join(_r.get("notes", []))})
+        st.dataframe(pd.DataFrame(_rows), use_container_width=True, hide_index=True)
 
 if run_atlas_clicked and global_org_input.strip():
     resolved = cached_resolve_org(global_org_input.strip(), st.session_state["ncbi_email"])
@@ -1045,7 +1132,7 @@ with tab2:
             n_strains = kc2.slider("Number of strains to compare", min_value=2, max_value=min(5, len(loci_map[sel_gene])), value=min(3, len(loci_map[sel_gene])))
             if st.button("FETCH & ALIGN KEGG ORTHOLOGS", type="primary"):
                 with st.spinner(f"Fetching {n_strains} strain sequences for `{sel_gene}` from KEGG..."):
-                    records_to_align = be.fetch_kegg_ortholog_records(loci_map[sel_gene], max_count=n_strains, max_len=int(max_bp))
+                    records_to_align = be.fetch_kegg_ortholog_records(loci_map[sel_gene], max_count=n_strains, max_len=int(max_bp), diverse=True)
         else:
             st.info("Run **RUN COMPLETE SEARCH (ALL TABS)** or **RUN LIVE KEGG KO SCAN** on Tab 1 first to populate organism-specific KEGG orthologs, or enter manual KEGG loci below.")
             manual_kegg = st.text_input("Or type 2-5 comma-separated KEGG loci (e.g., abau:ABAYE0001, abn:AB57_0001)", value="")

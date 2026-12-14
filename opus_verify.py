@@ -47,7 +47,7 @@ EXPECTED = {
     "dadA": (["d-amino acid dehydrogenase", "dadA"], (380, 500), []),
     "mtlK": (["abc", "atp-binding", "mannitol", "maltose", "sugar", "mtlK"], (280, 450), []),
     "mtlD": (["mannitol", "dehydrogenase", "mtlD"], (350, 560), []),
-    "hpf": (["hibernation", "ribosome-associated", "hpf", "yfia", "raia"], (80, 260), []),
+    "hpf": (["hibernation", "ribosome-associated", "hpf", "yfia", "raia", "yhbh", "sigma(54) modulation", "sigma-54 modulation", "rpox"], (80, 260), []),
     "rmf": (["ribosome modulation", "rmf"], (40, 100), []),
     "hflX": (["hflx", "gtpase", "gtp-binding"], (330, 520), []),
 }
@@ -79,6 +79,9 @@ def check_product_name(gene: str, name: str):
         return INFO, f"KEGG/UniProt name is uninformative ({name!r}); cannot confirm identity from the name alone."
     if kws and not any(w.lower() in low for w in kws):
         return WARN, f"name {name!r} mentions none of {kws}"
+    if gene == "mtlK" and ("maltose" in low or "malk" in low) and "mannitol" not in low:
+        return WARN, (f"name {name!r} is the MALTOSE transporter ATP-binding subunit (K10111 is MalK-type), "
+                      "not a mannitol one: this hit does not support mannitol uptake.")
     return PASS, "product name consistent"
 
 
@@ -177,11 +180,24 @@ def verify_wake_table(df: pd.DataFrame, total: int) -> list:
                 out.append(_row("KEGG KO", "One KO, several genes in the same genome", WARN,
                                 "; ".join(_desc(r) for _, r in unresolved.iterrows())
                                 + ". Example_Locus is only the first one KEGG returned; confirm it is the paralog this axis means."))
+    if "Route_Call" in df.columns:
+        alt = df[df["Route_Call"] == "alt_route_only"]
+        none = df[df["Route_Call"] == "no_route_found"]
+        if not alt.empty:
+            out.append(_row("KEGG KO", "Primary KO absent but alternative route present", INFO,
+                            "; ".join(f"{r['Gene']} ({r.get('Alt_Route_Strains', '')}: {r.get('Alt_Route', '')})" for _, r in alt.iterrows())
+                            + ". The primary KO follows the Pseudomonas route; this organism appears to use another one."))
+        if not none.empty:
+            out.append(_row("KEGG KO", "No KEGG route found", INFO,
+                            "No KO route found for " + ", ".join(none["Gene"])
+                            + ". That means this OPUS KO set does not cover the substrate for this organism, not that the organism cannot use it."))
     var = df[df["Conservation_%"].astype(float).between(0.1, 99.9)]
     if not var.empty:
         out.append(_row("KEGG KO", "Variable KOs need orthogonal confirmation", INFO,
                         "Absence of a KO in KEGG can be an annotation gap, not a true gene loss. Confirm "
-                        + ", ".join(var["Gene"]) + " by BLASTP / tBLASTn against the missing genomes before calling it variable."))
+                        + ", ".join(var["Gene"]) + " by BLASTP / tBLASTn against the missing genomes before calling it variable."
+                        + (" rmf is a very short ORF (~55-70 aa) and short ORFs are the ones annotation pipelines miss most often: "
+                           "treat its 'variable' status as unconfirmed until tBLASTn has been run." if "rmf" in set(var["Gene"]) else "")))
     return out
 
 
@@ -356,12 +372,78 @@ def verify_primers(df: pd.DataFrame, template: Optional[str]) -> list:
     return out
 
 
+# ------------------------------------------------------------------------------------------------
+# Genotype vs phenotype: do the KO routes agree with BacDive's recorded carbon utilisation?
+# ------------------------------------------------------------------------------------------------
+# axis -> words to look for in BacDive positive carbon sources, and the genes that decide the call.
+# L-Alanine is decided by dadA (the catabolic step); dadX alone can be the biosynthetic racemase.
+PHENOTYPE_AXES = {
+    "Sodium Fumarate": (["fumarate", "malate", "succinate"], None),
+    "Sodium Pyruvate": (["pyruvate"], None),
+    "L-Alanine": (["alanine"], ["dadA"]),
+    "D-Mannitol": (["mannitol"], None),
+}
+_PRESENT = {"primary_present", "primary_variable", "alt_route_only"}
+
+
+def verify_concordance(wake_df: Optional[pd.DataFrame], bd: Optional[dict], ncbi: Optional[dict] = None) -> list:
+    """Compare KO-route predictions with BacDive positive carbon sources.
+
+    BacDive lists only positives that were tested, so a substrate that is NOT listed says nothing
+    (INFO). A listed positive with no KO route is the useful case: it means the KO set is incomplete
+    for this organism (WARN), not that BacDive or KEGG is wrong.
+    """
+    out = []
+    if wake_df is None or wake_df.empty or not bd or not bd.get("found", True):
+        return out
+    positives = list(bd.get("carbon_substrates_all") or bd.get("carbon_substrates") or [])
+    if not positives:
+        return out
+    mismatch = bool(ncbi) and not be.check_strain_match(ncbi.get("genome_strain", ""), bd.get("strain_designation", ""))[0]
+    caveat = " BacDive record is a different strain from the genome, so this is indicative only." if mismatch else ""
+    col = "Route_Call" if "Route_Call" in wake_df.columns else None
+    unlisted = []
+    for axis, (words, deciders) in PHENOTYPE_AXES.items():
+        sub = wake_df[wake_df["Substrate_or_Axis"] == axis]
+        if sub.empty:
+            continue
+        if deciders:
+            sub = sub[sub["Gene"].isin(deciders)]
+            if sub.empty:
+                continue
+        if col:
+            routes = sub[sub[col].isin(_PRESENT)]
+        else:  # table from an older OPUS: fall back to KO presence only
+            routes = sub[sub["Conservation_%"].astype(float) > 0]
+        predicted = not routes.empty
+        hits = sorted({p for p in positives if any(w in p.lower() for w in words)})
+        if not hits:
+            unlisted.append(axis.replace("Sodium ", ""))
+            continue
+        genes = ", ".join(routes["Gene"]) if predicted else ", ".join(sub["Gene"])
+        if predicted:
+            out.append(_row("Genotype-Phenotype", f"{axis}: KO route vs BacDive", PASS,
+                            f"BacDive positive ({', '.join(hits)}) and a KO route is present ({genes})."
+                            " Concordance supports the KO map; it does not prove priming." + caveat))
+        else:
+            out.append(_row("Genotype-Phenotype", f"{axis}: KO route vs BacDive", WARN,
+                            f"DISCORDANT: BacDive lists {', '.join(hits)} as positive but no KO route was found ({genes})."
+                            " The OPUS KO set is probably incomplete for this organism (another route or transporter); "
+                            "do not read the empty KO result as 'cannot use'." + caveat))
+    if unlisted:
+        out.append(_row("Genotype-Phenotype", "Substrates with no BacDive positive", INFO,
+                        "Not listed as positive in the BacDive record: " + ", ".join(unlisted)
+                        + ". BacDive lists tested positives only, so this is no evidence either way."))
+    return out
+
+
 def run_offline(state: dict) -> pd.DataFrame:
     """state: dict with keys atlas_ncbi, atlas_bacdive, wake_df, wake_total_strains, phage_scan,
     align_pairs, align_matrix, fusion_result, primer_df, primer_template (any may be missing/empty)."""
     rows = []
     rows += verify_atlas(state.get("atlas_ncbi"), state.get("atlas_bacdive"))
     rows += verify_wake_table(state.get("wake_df"), state.get("wake_total_strains", 0))
+    rows += verify_concordance(state.get("wake_df"), state.get("atlas_bacdive"), state.get("atlas_ncbi"))
     rows += verify_phage(state.get("phage_scan"))
     rows += verify_alignment(state.get("align_pairs"), state.get("align_matrix"))
     rows += verify_fusion(state.get("fusion_result"))
@@ -476,6 +558,26 @@ def run_online(wake_df: pd.DataFrame, getter: Optional[Callable] = None, taxon: 
         if k["aa_len"] and u["len"]:
             rows.append(_row("Online", f"{gene} KEGG vs UniProt length", PASS if k["aa_len"] == u["len"] else WARN,
                              f"{k['aa_len']} vs {u['len']} aa"))
+    # The alternative-route KO IDs in bio_engine.ALT_ROUTES must really be what we say they are.
+    seen = set()
+    in_table = set(wake_df["Gene"])
+    for gene, routes in be.ALT_ROUTES.items():
+        if gene not in in_table:
+            continue
+        for ko, label, words in routes:
+            if ko in seen:
+                continue
+            seen.add(ko)
+            try:
+                txt = getter(f"https://rest.kegg.jp/get/ko:{ko}")
+            except Exception as e:
+                rows.append(_row("Online", f"Alt-route KO {ko} ({label})", SKIP, f"unreachable: {_err(e)}"))
+                continue
+            m = re.search(r"NAME\s+(.+)", txt) or re.search(r"DEFINITION\s+(.+)", txt)
+            nm = m.group(1).strip() if m else ""
+            ok = any(w.lower() in txt.lower() for w in words)
+            rows.append(_row("Online", f"Alt-route KO {ko} ({label})", PASS if ok else FAIL,
+                             f"KEGG names it: {nm or 'no name returned'}" + ("" if ok else f"; expected a name containing {words}. Fix ALT_ROUTES.")))
     df = pd.DataFrame(rows, columns=["Module", "Check", "Status", "Detail"])
     return df
 

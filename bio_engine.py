@@ -9,7 +9,7 @@ import requests
 from Bio import Align, Entrez, SeqIO
 from Bio.SeqUtils.ProtParam import ProteinAnalysis
 
-OPUS_VERSION = "1.3.8"
+OPUS_VERSION = "1.5.0"
 REQUEST_DELAY = 0.35
 
 HEADERS = {
@@ -284,6 +284,7 @@ def fetch_bacdive_profile(organism: str) -> dict:
         "optimal_ph": "Not listed",
         "culture_media": [],
         "carbon_substrates": [],
+        "carbon_substrates_all": [],
         "isolation_sources": [],
         "record_url": "",
         "retrieved_utc": retrieved,
@@ -365,7 +366,8 @@ def fetch_bacdive_profile(organism: str) -> dict:
                 activity = str(mu.get("utilization activity", "")).strip()
                 if activity in {"+", "positive", "yes"} and mu.get("metabolite"):
                     substrates.add(str(mu["metabolite"]))
-        out["carbon_substrates"] = sorted(substrates)[:25]
+        out["carbon_substrates_all"] = sorted(substrates)   # full list: used by the genotype-phenotype check
+        out["carbon_substrates"] = sorted(substrates)[:25]  # display only (alphabetical cap)
 
         cg = chosen_rec.get("Culture and growth conditions", {}) or {}
         media = set()
@@ -444,15 +446,61 @@ def fetch_kegg_organism_pathways(organism: str):
 WAKE_TARGETS = [
     # Universal KEGG Orthologs (KO) — works across ANY bacterial species in KEGG
     ("Sodium Fumarate", "dctA", "ko:K11103", "Metabolite Uptake", "C4-dicarboxylate (fumarate/malate) uptake transporter"),
-    ("Sodium Pyruvate", "aceE", "ko:K00163", "Central Metabolism", "Pyruvate dehydrogenase E1 entry into TCA cycle"),
+    ("Sodium Pyruvate", "aceE", "ko:K00163", "Central Metabolism", "Pyruvate dehydrogenase E1 entry into TCA cycle (aceE-type, Gram-negative route; many Gram-positives use pdhA/pdhB instead, see Alt_Route)"),
     ("L-Alanine", "dadX", "ko:K01775", "Amino-Acid Catabolism", "Alanine racemase (L-Ala -> D-Ala). NOTE: K01775 covers both the biosynthetic (alr) and catabolic (dadX) racemase, so KO presence does not prove the catabolic route; check which paralog the example locus is."),
     ("L-Alanine", "dadA", "ko:K00285", "Amino-Acid Catabolism", "D-amino acid dehydrogenase (D-Ala -> pyruvate)"),
-    ("D-Mannitol", "mtlK", "ko:K10111", "Metabolite Uptake", "Mannitol/maltose ABC transporter ATP-binding subunit"),
-    ("D-Mannitol", "mtlD", "ko:K00045", "Sugar-Alcohol Catabolism", "Mannitol-2-dehydrogenase (mannitol -> fructose)"),
+    ("D-Mannitol", "mtlK", "ko:K10111", "Metabolite Uptake", "Mannitol/maltose ABC transporter ATP-binding subunit (K10111 is a MalK-type KO: a hit may be the MALTOSE transporter, so it does not prove mannitol uptake; many species import mannitol by a PTS instead, see Alt_Route)"),
+    ("D-Mannitol", "mtlD", "ko:K00045", "Sugar-Alcohol Catabolism", "Mannitol-2-dehydrogenase (mannitol -> fructose). Other species use mannitol-1-phosphate 5-dehydrogenase after PTS uptake (see Alt_Route)."),
     ("Ribosome Dormancy", "hpf", "ko:K05808", "Ribosome Preservation", "Hibernation promoting factor: preserves/stabilizes ribosomes during starvation (NOT a simple wake switch)"),
     ("Ribosome Dormancy", "rmf", "ko:K03812", "Ribosome Preservation", "Ribosome modulation factor: auxiliary dormancy factor"),
     ("Ribosome Rescue", "hflX", "ko:K03665", "Ribosome Reactivation", "GTPase HflX: associated with splitting/rescuing hibernating 100S/70S ribosomes"),
 ]
+
+
+# Other KEGG routes to the same substrate. The primary KO above follows the Pseudomonas route, so
+# "KO absent" must never be read as "cannot use the substrate" (e.g. S. aureus uses pdhA/pdhB, not
+# aceE; E. coli and S. aureus take up mannitol by a PTS and use mannitol-1-phosphate 5-dehydrogenase).
+# Each entry: (KO, label, words that KEGG's definition of that KO must contain).
+# These IDs are re-checked against KEGG by opus_verify.run_online (a wrong ID is reported there).
+ALT_ROUTES = {
+    "aceE": [("K00161", "pdhA (PDH E1 alpha)", ["pyruvate dehydrogenase"]),
+             ("K00162", "pdhB (PDH E1 beta)", ["pyruvate dehydrogenase"])],
+    "mtlK": [("K02800", "mtlA PTS mannitol EIIC", ["mannitol"])],
+    "mtlD": [("K00009", "mtlD mannitol-1-phosphate 5-dehydrogenase", ["mannitol"])],
+}
+
+
+def alt_route_presence(gene: str, org_code_set: set, getter=None) -> dict:
+    """For one gene, how many of the genomes carry ALL KOs of at least one alternative route entry.
+
+    Returns {"label": str, "n": int, "total": int, "present": set, "kos": [..]}; n == 0 when the
+    gene has no alternative route or KEGG is unreachable (never raises).
+    """
+    getter = getter or safe_get
+    res = {"label": "", "n": 0, "total": len(org_code_set), "present": set(), "kos": []}
+    routes = ALT_ROUTES.get(gene, [])
+    if not routes:
+        return res
+    per_ko = []
+    for ko, label, _words in routes:
+        orgs = set()
+        try:
+            for ln in getter(f"https://rest.kegg.jp/link/genes/ko:{ko}").splitlines():
+                parts = ln.split("\t")
+                if len(parts) >= 2 and ":" in parts[1]:
+                    code = parts[1].split(":")[0].strip()
+                    if code in org_code_set:
+                        orgs.add(code)
+        except Exception:
+            pass
+        per_ko.append((ko, label, orgs))
+    # genes with two subunits (pdhA + pdhB): the route counts only where every subunit is present
+    present = set(org_code_set)
+    for _ko, _label, orgs in per_ko:
+        present &= orgs
+    res.update({"label": " + ".join(f"{k} {l}" for k, l, _ in per_ko), "n": len(present),
+                "present": present, "kos": [k for k, _, _ in per_ko]})
+    return res
 
 
 def kegg_locus_symbols(loci: list, getter=None) -> dict:
@@ -580,15 +628,19 @@ def run_wake_and_lyse_conservation(organism: str = "Pseudomonas aeruginosa"):
             shown = f"{', '.join(missing[:5])} (+{len(missing) - 5} more; see Missing_Strains)"
         else:
             shown = ", ".join(missing)
-        status = (
-            "Core in KEGG set (verify in clinical isolates)"
-            if n_hit == total
-            else (
-                "Absent in KEGG set"
-                if n_hit == 0
-                else f"Variable (missing in {len(missing)}/{total}: {shown})"
-            )
-        )
+        alt = alt_route_presence(gene, org_code_set)
+        if n_hit == total:
+            status, route_call = "Core in KEGG set (verify in clinical isolates)", "primary_present"
+        elif n_hit == 0 and alt["n"] > 0:
+            status = (f"Primary-route KO not found, but an alternative route is present in {alt['n']}/{total} "
+                      f"genomes ({alt['label']}): substrate use still plausible")
+            route_call = "alt_route_only"
+        elif n_hit == 0:
+            status = "KO not found in KEGG set (this route only; NOT proof the substrate cannot be used)"
+            route_call = "no_route_found"
+        else:
+            status = f"Variable (missing in {len(missing)}/{total}: {shown})"
+            route_call = "primary_variable"
         rows.append({
             "Organism": clean_org,
             "Substrate_or_Axis": substrate,
@@ -603,6 +655,9 @@ def run_wake_and_lyse_conservation(organism: str = "Pseudomonas aeruginosa"):
             "N_Loci_Example_Org": len(rep_org_loci),
             "All_Loci_Example_Org": ", ".join(rep_org_loci),
             "Locus_Choice_Basis": rep_basis,
+            "Route_Call": route_call,
+            "Alt_Route": alt["label"],
+            "Alt_Route_Strains": f"{alt['n']}/{total}" if alt["label"] else "",
             "N_Missing": len(missing),
             "Missing_Strains": ", ".join(missing),
             "Evidence_Type": "KEGG KO presence (not phenotypic proof)",
@@ -617,8 +672,62 @@ def fetch_kegg_ntseq(kegg_locus: str) -> str:
     return "".join(lines).upper()
 
 
-def fetch_kegg_ortholog_records(loci_list: list, max_count: int = 3, max_len: int = 4000) -> list:
-    """Fetch nucleotide sequences for up to `max_count` KEGG loci for cross-strain alignment."""
+def _kmers(seq: str, k: int = 8) -> set:
+    return {seq[i:i + k] for i in range(max(len(seq) - k + 1, 0))}
+
+
+def kmer_distance(a: str, b: str, k: int = 8) -> float:
+    """1 - Jaccard similarity of k-mer sets: 0 = identical, 1 = nothing shared. Cheap, alignment-free."""
+    ka, kb = _kmers(a, k), _kmers(b, k)
+    if not ka or not kb:
+        return 1.0
+    return 1.0 - len(ka & kb) / len(ka | kb)
+
+
+def select_diverse_records(records: list, n: int) -> list:
+    """Greedy farthest-first choice of `n` records: keep the first as anchor, then repeatedly add the
+    record whose nearest already-chosen neighbour is farthest. Identical sequences are never picked
+    while a different one is available. Deterministic."""
+    if n >= len(records) or n <= 0:
+        return list(records)
+    chosen = [0]
+    while len(chosen) < n:
+        best, best_d = None, -1.0
+        for i in range(len(records)):
+            if i in chosen:
+                continue
+            d = min(kmer_distance(records[i]["seq"], records[j]["seq"]) for j in chosen)
+            if d > best_d:
+                best, best_d = i, d
+        chosen.append(best)
+    return [records[i] for i in chosen]
+
+
+def spread_sample(items: list, n: int) -> list:
+    """n items spread evenly across a list (KEGG lists genomes by organism code, so the first few
+    are often near-clonal lab strains)."""
+    if n >= len(items):
+        return list(items)
+    step = (len(items) - 1) / (n - 1) if n > 1 else 0
+    idx = sorted({round(i * step) for i in range(n)})
+    return [items[i] for i in idx]
+
+
+def fetch_kegg_ortholog_records(loci_list: list, max_count: int = 3, max_len: int = 4000,
+                                diverse: bool = False, pool: int = 10) -> list:
+    """Fetch nucleotide sequences for up to `max_count` KEGG loci for cross-strain alignment.
+
+    diverse=True: sample `pool` loci spread across the whole list, fetch them, then keep the
+    `max_count` most different from each other. Without it the first `max_count` loci are used,
+    which for E. coli / S. aureus are near-identical strains (so every pair reads 100% identical).
+    """
+    if diverse and len(loci_list) > max_count:
+        recs = fetch_kegg_ortholog_records(spread_sample(loci_list, max(pool, max_count)), max_count=10**6,
+                                           max_len=max_len, diverse=False)
+        out = select_diverse_records(recs, max_count)
+        for r in out:
+            r["selection"] = f"diverse: {max_count} of {len(recs)} sampled loci"
+        return out
     records = []
     for locus in loci_list[:max_count]:
         try:

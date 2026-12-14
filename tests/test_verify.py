@@ -273,3 +273,167 @@ class TestParalogWording(unittest.TestCase):
         out = ov.verify_wake_table(self.row("arbitrary"), 22)
         self.assertEqual([r["Status"] for r in out if r["Check"] == "One KO, several genes in the same genome"], [ov.WARN])
 
+
+
+class TestRouteAwareKoTable(unittest.TestCase):
+    """'KO absent' must not be reported as 'cannot use the substrate' (S. aureus aceE / mannitol cases)."""
+
+    CODES = {"sau", "sav", "saw"}
+
+    def getter(self, ko_to_orgs):
+        def g(url, params=None, expect_json=False, timeout=30):
+            ko = url.rsplit("ko:", 1)[1]
+            return "\n".join(f"ko:{ko}\t{o}:X{i}" for i, o in enumerate(ko_to_orgs.get(ko, [])))
+        return g
+
+    def test_alt_route_found(self):
+        r = be.alt_route_presence("aceE", self.CODES, getter=self.getter({"K00161": ["sau", "sav", "saw"], "K00162": ["sau", "sav", "saw"]}))
+        self.assertEqual(r["n"], 3)
+        self.assertIn("K00161", r["label"])
+
+    def test_two_subunit_route_needs_both(self):
+        r = be.alt_route_presence("aceE", self.CODES, getter=self.getter({"K00161": ["sau", "sav", "saw"], "K00162": ["sau"]}))
+        self.assertEqual(r["n"], 1)
+
+    def test_gene_without_alt_route_and_unreachable_kegg(self):
+        self.assertEqual(be.alt_route_presence("hpf", self.CODES)["n"], 0)
+        def boom(*a, **k):
+            raise RuntimeError("down")
+        self.assertEqual(be.alt_route_presence("aceE", self.CODES, getter=boom)["n"], 0)
+
+    def test_alt_route_ko_ids_are_defined_once_each(self):
+        for gene, routes in be.ALT_ROUTES.items():
+            self.assertTrue(all(len(r) == 3 and r[0].startswith("K") and len(r[0]) == 6 for r in routes), gene)
+
+    def test_malk_hit_does_not_support_mannitol(self):
+        st, det = ov.check_product_name("mtlK", "Maltose/maltodextrin import ATP-binding protein MalK")
+        self.assertEqual(st, ov.WARN)
+        self.assertIn("MALTOSE", det)
+        st2, _ = ov.check_product_name("mtlK", "Probable ATP-binding component of ABC maltose/mannitol transporter")
+        self.assertEqual(st2, ov.PASS)
+
+    def test_sigma54_modulation_is_a_known_hpf_name(self):
+        st, _ = ov.check_product_name("hpf", "(GenBank) putative sigma(54) modulation protein RpoX")
+        self.assertEqual(st, ov.PASS)
+
+    def test_status_wording_helper_rows(self):
+        df = pd.DataFrame([
+            {"Gene": "aceE", "KO_ID": "K00163", "Strains": "0/3", "Conservation_%": 0.0, "Missing_Strains": "sau, sav, saw",
+             "Example_Locus": "Not found", "Route_Call": "alt_route_only", "Alt_Route": "K00161 pdhA", "Alt_Route_Strains": "3/3"},
+            {"Gene": "dctA", "KO_ID": "K11103", "Strains": "0/3", "Conservation_%": 0.0, "Missing_Strains": "sau, sav, saw",
+             "Example_Locus": "Not found", "Route_Call": "no_route_found", "Alt_Route": "", "Alt_Route_Strains": ""}])
+        out = pd.DataFrame(ov.verify_wake_table(df, 3))
+        self.assertTrue(out["Check"].str.contains("alternative route").any())
+        self.assertTrue(out["Check"].str.contains("No KEGG route found").any())
+        self.assertIn("not that the organism cannot use it", " ".join(out["Detail"]))
+
+
+class TestGenotypePhenotype(unittest.TestCase):
+    def table(self, mtl_call, ace_call="primary_present", dad_call="primary_present"):
+        def row(axis, gene, call, pct):
+            return {"Substrate_or_Axis": axis, "Gene": gene, "Route_Call": call, "Conservation_%": pct}
+        return pd.DataFrame([
+            row("D-Mannitol", "mtlD", mtl_call, 0.0 if mtl_call in ("no_route_found", "alt_route_only") else 100.0),
+            row("Sodium Pyruvate", "aceE", ace_call, 100.0),
+            row("L-Alanine", "dadX", "primary_present", 100.0),
+            row("L-Alanine", "dadA", dad_call, 0.0 if dad_call == "no_route_found" else 100.0),
+        ])
+
+    def run_check(self, df, positives):
+        bd = {"found": True, "carbon_substrates_all": positives, "strain_designation": "X"}
+        return pd.DataFrame(ov.verify_concordance(df, bd))
+
+    def test_discordant_mannitol_is_flagged(self):
+        out = self.run_check(self.table("no_route_found"), ["D-mannitol"])
+        row = out[out["Check"].str.contains("Mannitol")].iloc[0]
+        self.assertEqual(row["Status"], ov.WARN)
+        self.assertIn("DISCORDANT", row["Detail"])
+
+    def test_alt_route_makes_it_concordant(self):
+        out = self.run_check(self.table("alt_route_only"), ["D-mannitol"])
+        self.assertEqual(out[out["Check"].str.contains("Mannitol")].iloc[0]["Status"], ov.PASS)
+
+    def test_alanine_decided_by_dadA_not_dadX(self):
+        out = self.run_check(self.table("primary_present", dad_call="no_route_found"), ["L-alanine"])
+        self.assertEqual(out[out["Check"].str.contains("Alanine")].iloc[0]["Status"], ov.WARN)
+
+    def test_unlisted_is_info_not_negative(self):
+        out = self.run_check(self.table("no_route_found"), ["D-glucose"])
+        self.assertEqual(list(out["Status"]), [ov.INFO])
+        self.assertIn("no evidence either way", out.iloc[0]["Detail"])
+
+    def test_no_bacdive_no_rows(self):
+        self.assertEqual(ov.verify_concordance(self.table("no_route_found"), None), [])
+        self.assertEqual(ov.verify_concordance(self.table("no_route_found"), {"found": True, "carbon_substrates": []}), [])
+
+    def test_old_table_without_route_column_still_works(self):
+        df = self.table("primary_present").drop(columns=["Route_Call"])
+        out = self.run_check(df, ["pyruvate"])
+        self.assertEqual(out.iloc[0]["Status"], ov.PASS)
+
+
+def _rand_dna(seed, n=400):
+    import random
+    rng = random.Random(seed)
+    return "".join(rng.choice("ACGT") for _ in range(n))
+
+
+class TestDiverseStrainPick(unittest.TestCase):
+    A, B, C = _rand_dna(1), _rand_dna(2), _rand_dna(3)
+
+    def recs(self):
+        mk = lambda i, s: {"id": i, "seq": s}
+        return [mk("k12a", self.A), mk("k12b", self.A), mk("k12c", self.A), mk("o157", self.B), mk("other", self.C)]
+
+    def test_identical_clones_not_picked_together(self):
+        pick = be.select_diverse_records(self.recs(), 3)
+        ids = [r["id"] for r in pick]
+        self.assertEqual(ids[0], "k12a")
+        self.assertEqual({"o157", "other"} - set(ids), set())
+        self.assertEqual(len(set(r["seq"] for r in pick)), 3)
+
+    def test_distance_bounds(self):
+        self.assertEqual(be.kmer_distance(self.A, self.A), 0.0)
+        self.assertGreater(be.kmer_distance(self.A, self.B), 0.9)
+
+    def test_spread_sample_covers_the_whole_list(self):
+        items = list(range(64))
+        s = be.spread_sample(items, 10)
+        self.assertEqual(s[0], 0)
+        self.assertEqual(s[-1], 63)
+        self.assertEqual(len(s), 10)
+        self.assertEqual(be.spread_sample([1, 2], 10), [1, 2])
+
+    def test_fetch_diverse_end_to_end_with_fake_kegg(self):
+        seqs = {f"eco:{i}": (self.A if i < 6 else self.B if i < 9 else self.C) for i in range(12)}
+        orig = be.fetch_kegg_ntseq
+        be.fetch_kegg_ntseq = lambda locus: seqs[locus]
+        try:
+            plain = be.fetch_kegg_ortholog_records(list(seqs), max_count=3)
+            div = be.fetch_kegg_ortholog_records(list(seqs), max_count=3, diverse=True)
+        finally:
+            be.fetch_kegg_ntseq = orig
+        self.assertEqual(len({r["seq"] for r in plain}), 1)   # the old behaviour: three clones
+        self.assertEqual(len({r["seq"] for r in div}), 3)     # now three different sequences
+        self.assertIn("diverse", div[0]["selection"])
+
+
+class TestAltRouteOnlineCheck(unittest.TestCase):
+    def wake(self):
+        return pd.DataFrame([{"Gene": "aceE", "KO_ID": "K00163", "Example_Locus": "Not found", "Substrate_or_Axis": "Sodium Pyruvate",
+                              "Conservation_%": 0.0, "Strains": "0/3"}])
+
+    def test_wrong_ko_id_is_a_fail(self):
+        getter = lambda url, params=None, expect_json=False, timeout=30: "ENTRY K00161\nNAME  something unrelated\n"
+        df = ov.run_online(self.wake(), getter=getter)
+        self.assertIn(ov.FAIL, set(df["Status"]))
+
+    def test_right_ko_id_passes(self):
+        getter = lambda url, params=None, expect_json=False, timeout=30: "ENTRY K00161\nNAME  pyruvate dehydrogenase E1 component subunit alpha\n"
+        df = ov.run_online(self.wake(), getter=getter)
+        self.assertEqual(set(df["Status"]), {ov.PASS})
+
+    def test_unreachable_is_skip(self):
+        def boom(*a, **k):
+            raise RuntimeError("down")
+        self.assertEqual(set(ov.run_online(self.wake(), getter=boom)["Status"]), {ov.SKIP})
