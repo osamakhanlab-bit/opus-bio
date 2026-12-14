@@ -32,6 +32,11 @@ class TestPureHelpers(unittest.TestCase):
         call, best = oc.classify_hits(hits)
         self.assertEqual(call, "HIT"); self.assertEqual(best["sseqid"], "chr1")
         self.assertEqual(oc.classify_hits([hits[1]])[0], "WEAK_HIT")
+        mk = lambda pid, cov: [{"sseqid": "c", "sstart": 1, "send": 9, "pident": pid, "qcov": cov, "evalue": 1e-50, "bitscore": 90.0}]
+        self.assertEqual(oc.classify_hits(mk(47.6, 99))[0], "DIVERGENT")   # the paeo mtlK case: a paralog, not the gene
+        self.assertEqual(oc.classify_hits(mk(55.8, 94))[0], "DIVERGENT")   # the paeo mtlD case
+        self.assertEqual(oc.classify_hits(mk(100, 100))[0], "HIT")         # the rmf cases
+        self.assertEqual(oc.classify_hits(mk(92, 100))[0], "HIT")
         self.assertEqual(oc.classify_hits([])[0], "NO_HIT")
 
     def test_bad_lines_ignored(self):
@@ -91,6 +96,53 @@ class TestConfirmFlow(unittest.TestCase):
     def test_max_genomes_cap_reported(self):
         df = oc.confirm_variable_kos(wake(), getter=fake_getter, fetch_genome=lambda a: "/x", blast=lambda q, s: [], max_genomes=1)
         self.assertIn("NOT_SEARCHED", set(df["Call"]))
+
+
+class TestDivergent(unittest.TestCase):
+    def test_divergent_not_rescued(self):
+        div = [{"sseqid": "c", "sstart": 1, "send": 9, "pident": 50.0, "qcov": 99.0, "evalue": 1e-90, "bitscore": 90.0}]
+        ctl = [{"sseqid": "c", "sstart": 1, "send": 9, "pident": 100.0, "qcov": 100.0, "evalue": 0.0, "bitscore": 99.0}]
+        df = oc.confirm_variable_kos(wake(), getter=fake_getter, fetch_genome=lambda a: f"/fake/{a}.fna",
+                                     blast=lambda q, s: ctl if "000000311" in s else div)
+        out = oc.apply_confirmation(wake(), df)
+        r = out[out["Gene"] == "rmf"].iloc[0]
+        self.assertEqual((r["tBLASTn_Rescued"], r["tBLASTn_Divergent"]), (0, 2))
+        row = opus_verify.verify_confirmation(out)[0]
+        self.assertIn("no hidden copies", row["Check"]); self.assertIn("divergent", row["Detail"])
+
+
+class TestExports(unittest.TestCase):
+    def test_organism_zip_has_dossier_and_tblastn(self):
+        import io, zipfile
+        b = opus_export.build_organism_zip("Pseudomonas aeruginosa", "1.6.0", "2026-12-14 17:00 UTC", "# dossier",
+                                           ko_csv="a,b\n1,2\n", tblastn_csv="Gene,Call\nrmf,HIT\n")
+        names = zipfile.ZipFile(io.BytesIO(b)).namelist()
+        self.assertTrue(any(n.endswith("/dossier.md") for n in names))
+        self.assertTrue(any(n.endswith("/tblastn_results.csv") for n in names))
+        self.assertTrue(any(n.endswith("/ko_table.csv") for n in names))
+        z = zipfile.ZipFile(io.BytesIO(b))
+        self.assertIn("rmf,HIT", z.read([n for n in names if n.endswith("tblastn_results.csv")][0]).decode())
+
+    def test_organism_zip_without_confirmation_says_so(self):
+        import io, zipfile
+        b = opus_export.build_organism_zip("E. coli", "1.6.0", "2026-12-14 17:00 UTC", "# d")
+        z = zipfile.ZipFile(io.BytesIO(b))
+        txt = z.read([n for n in z.namelist() if n.endswith("tblastn_results.csv")][0]).decode()
+        self.assertIn("has not been run", txt)
+
+    def test_batch_zip_and_summary_carry_tblastn(self):
+        import io, zipfile
+        w = wake(); w["tBLASTn_Rescued"] = [2, 0]; w["tBLASTn_Checked"] = ["2/2", ""]; w["tBLASTn_Divergent"] = [0, 0]
+        res = [{"label": "Ec", "organism": "Escherichia coli", "counts": {"PASS": 3}, "online_ran": True, "notes": [],
+                "confirm_status": "yes", "dossier_md": "# d", "table_csv": "x", "json_text": None, "fasta": "",
+                "tblastn_csv": "Gene,Call\nrmf,HIT\n", "wake_df": w}]
+        zbytes = opus_export.build_batch_zip(res, "1.6.0", "2026-12-14 17:00 UTC")
+        z = zipfile.ZipFile(io.BytesIO(zbytes))
+        self.assertTrue(any(n.endswith("/tblastn_results.csv") for n in z.namelist()))
+        summ = z.read([n for n in z.namelist() if n.endswith("00_SUMMARY.md")][0]).decode()
+        self.assertIn("| tBLASTn |", summ); self.assertIn("| yes |", summ)
+        mat = z.read([n for n in z.namelist() if n.endswith("01_cross_organism_KO_matrix.csv")][0]).decode()
+        self.assertIn("tBLASTn +2", mat)
 
 
 class TestIntegration(unittest.TestCase):
