@@ -118,6 +118,7 @@ class Constraints(BaseModel):
     max_total_metabolite_mM: float = Field(gt=0)
     per_substrate_max_mM: dict[str, float] = {}
     required_controls: list[RunType] = []
+    control_specs: dict[str, str] = {}      # how each required control must be built (free text)
 
 
 class SuggestedRun(BaseModel):
@@ -130,6 +131,19 @@ class SuggestedRun(BaseModel):
     moi: Optional[float] = Field(None, gt=0)
     dosing_order: Optional[Literal["wake_first", "simultaneous", "phage_first"]] = None
     replicates_planned: int = Field(3, ge=1)
+
+    @model_validator(mode="after")
+    def _window(self):
+        """prime_window_h = hours between the first and second agent. It is undefined for
+        simultaneous dosing and required (>0) when one agent is dosed before the other."""
+        if self.run_type != "treatment" or self.dosing_order is None:
+            return self
+        w = self.prime_window_h or 0
+        if self.dosing_order == "simultaneous" and w != 0:
+            raise ValueError(f"{self.exp_id}: simultaneous dosing needs prime_window_h = 0/null, got {w}")
+        if self.dosing_order in ("wake_first", "phage_first") and w <= 0:
+            raise ValueError(f"{self.exp_id}: {self.dosing_order} needs prime_window_h > 0")
+        return self
 
 
 class Design(BaseModel):
@@ -178,6 +192,7 @@ class Round(BaseModel):
     design: Design
     results: list[Result] = []
     wake_posteriors: list[Posterior] = []
+    warnings: list[str] = []                # known weaknesses of this round's inputs (see opus_export)
 
     @model_validator(mode="after")
     def _cross(self):

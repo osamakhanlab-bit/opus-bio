@@ -2,6 +2,10 @@
 
 Pre-lab discovery workbench (NCBI, BacDive, KEGG, Primer3, phage screening) for the Wake-and-Lyse project.
 
+## What's new in 1.3.3
+- Closed-loop JSON gains `warnings` (unverified lifestyle, unset dormancy model, implausibly low hypothetical %, variable KOs that may be gene-call gaps, strain mismatch) and `design.constraints.control_specs` (osmotic control must match Na+/osmolarity/pH per substrate).
+- Schema validates `prime_window_h`: must be 0/null for `simultaneous`, > 0 for `wake_first`/`phage_first`.
+
 ## What's new in 1.3.2
 - **Primer design now applies the same clamp / hairpin / dimer screen the verifier uses** (shared thresholds in `bio_engine.py`), so designed pairs no longer come back flagged. Primer3 is also told `PRIMER_MAX_END_GC=3`.
 

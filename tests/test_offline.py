@@ -47,6 +47,32 @@ class TestExport(unittest.TestCase):
         self.assertEqual(doc["phages"][0]["flags"][0]["confidence"], "generic")
         self.assertEqual(len(doc["kegg_profile"]), 4)
 
+    def test_warnings_and_control_specs(self):
+        doc = opus_export.build_round(self.state())
+        w = " | ".join(doc["warnings"])
+        self.assertIn("lifestyle unverified", w)
+        self.assertIn("dormancy_model not set", w)
+        self.assertIn("mtlK", w)                      # 10/22 -> possible annotation gap
+        self.assertNotIn("dctA (K11103)", w)          # 100% -> no gap warning
+        self.assertIn("Na+", doc["design"]["constraints"]["control_specs"]["osmotic_control"])
+
+    def test_low_hypothetical_warns(self):
+        st = self.state(); st["phage_scan"]["hypothetical_pct"] = 1.4
+        self.assertIn("implausibly low", " ".join(opus_export.build_round(st)["warnings"]))
+
+    def test_prime_window_rules(self):
+        base = opus_export.build_round(self.state())
+        def run(order, win):
+            d = json.loads(json.dumps(base))
+            d["design"]["suggested_runs"] = [{
+                "exp_id": "E1", "run_type": "treatment", "isolate_id": d["isolates"][0]["isolate_id"],
+                "phage_id": "TEST123.1", "substrates": [{"name": "D-Mannitol", "conc_mM": 10}],
+                "moi": 1.0, "dosing_order": order, "prime_window_h": win}]
+            return Round.model_validate(d)
+        run("simultaneous", 0); run("wake_first", 2)
+        with self.assertRaises(ValueError): run("simultaneous", 3)
+        with self.assertRaises(ValueError): run("wake_first", 0)
+
     def test_empty_state_raises(self):
         with self.assertRaises(ValueError):
             opus_export.build_round({"target_organism": "x"})

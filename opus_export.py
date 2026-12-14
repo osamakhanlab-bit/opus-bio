@@ -14,6 +14,14 @@ DEFAULT_CONTROLS = ["untreated_dormant", "phage_only", "metabolite_only", "osmot
 # Support is the mean KO conservation of the genes that serve each substrate. Ribosome
 # axes are dormancy markers, not substrates, so they go to kegg_profile only.
 _SUBSTRATE_AXES_EXCLUDED = {"Ribosome Dormancy", "Ribosome Rescue"}
+# What each control must be, so the wet-lab arm is not confounded. Na+ matters: fumarate and
+# pyruvate are sodium salts, alanine and mannitol are not.
+DEFAULT_CONTROL_SPECS = {
+    "untreated_dormant": "Dormant cells, vehicle only; verify dormancy at t0 (e.g. ATP, regrowth lag) before dosing.",
+    "phage_only": "Same phage, MOI and timing as the treatment arm, no metabolite.",
+    "metabolite_only": "Same substrate, concentration and window as the treatment arm, no phage.",
+    "osmotic_control": "Match each treatment arm's osmolarity, Na+ load and pH (NaCl / non-metabolisable osmolyte, buffered); one per substrate.",
+}
 _PRIOR_SD = 0.5   # deliberately wide: KO presence is weak evidence of wake response
 
 
@@ -79,6 +87,33 @@ def _phage_entry(ps):
     }
 
 
+def _warnings(doc: dict) -> list:
+    """Plain-language list of inputs the downstream optimiser should not over-trust."""
+    w = []
+    for p in doc["phages"]:
+        if p["lifestyle"].get("call") == "unverified":
+            w.append(f"{p['phage_id']}: lifestyle unverified (no predictor run); a temperate phage would invalidate the wake-then-lyse premise.")
+        hp = p.get("hypothetical_cds_pct")
+        if hp is not None and hp < 10:
+            w.append(f"{p['phage_id']}: only {hp}% hypothetical/unnamed CDS is implausibly low for a phage; treat annotation as unreliable.")
+        if p.get("dormancy_phenotype") == "unknown":
+            w.append(f"{p['phage_id']}: ability to infect dormant cells is unknown.")
+    for i in doc["isolates"]:
+        if not i.get("dormancy_model"):
+            w.append(f"{i['isolate_id']}: dormancy_model not set; define and verify how dormant cells are made.")
+        if i.get("genome", {}).get("ncbi_bacdive_strain_match") is False:
+            w.append(f"{i['isolate_id']}: NCBI genome strain != BacDive strain; BacDive phenotypes may not describe this genome.")
+    for k in doc["kegg_profile"]:
+        if 0 < k["conservation_pct"] < 100:
+            w.append(f"{k['gene']} ({k['ko']}) present in {k['n_present']}/{k['n_total']} genomes: may be an annotation/gene-call gap, not true loss.")
+    if doc["kegg_profile"]:
+        n = doc["kegg_profile"][0]["n_total"]
+        w.append(f"KEGG profile is species-level over {n} genomes; presence of a catabolic KO is not proof the substrate wakes dormant cells.")
+    if doc["wake_priors"]:
+        w.append("Priors are KO-support fractions, not effect sizes; substrate concentrations are unset (conc_mM null) and must be chosen in suggested_runs.")
+    return w
+
+
 def build_round(state, *, parent_run_id=None, iteration=1) -> dict:
     """Return a schema-0.2 dict, validated. Raises ValueError if there is nothing to export."""
     organism = state.get("wake_organism") or state.get("target_organism") or ""
@@ -138,8 +173,10 @@ def build_round(state, *, parent_run_id=None, iteration=1) -> dict:
                 {"name": "dosing_order", "type": "categorical",
                  "values": ["wake_first", "simultaneous", "phage_first"]},
             ],
-            "constraints": {"max_total_metabolite_mM": 50, "required_controls": DEFAULT_CONTROLS},
+            "constraints": {"max_total_metabolite_mM": 50, "required_controls": DEFAULT_CONTROLS,
+                            "control_specs": DEFAULT_CONTROL_SPECS},
             "suggested_runs": [],
         },
     }
+    doc["warnings"] = _warnings(doc)
     return Round.model_validate(doc).model_dump(mode="json")
