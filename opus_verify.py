@@ -116,7 +116,7 @@ def verify_wake_table(df: pd.DataFrame, total: int) -> list:
     if trunc:
         out.append(_row("KEGG KO", "Missing-strain list complete", WARN,
                         f"Table made by an older OPUS: >5 strains missing for {', '.join(trunc)} but only 5 were listed. "
-                        "Re-run with OPUS >=1.3.1."))
+                        "Re-run with OPUS >=1.3.2."))
     if noload:
         out.append(_row("KEGG KO", "Locus format", FAIL, f"Malformed example locus for: {', '.join(noload)}"))
     var = df[df["Conservation_%"].astype(float).between(0.1, 99.9)]
@@ -264,7 +264,7 @@ def verify_primers(df: pd.DataFrame, template: Optional[str]) -> list:
     if df is None or df.empty:
         return out
     if not template:
-        return [_row("Primers", "Template available", SKIP, "Primer template not stored; re-run primer design in OPUS >=1.3.1.")]
+        return [_row("Primers", "Template available", SKIP, "Primer template not stored; re-run primer design in OPUS >=1.3.2.")]
     t = re.sub(r"[^ACGT]", "", template.upper())
     problems, warns = [], []
     for _, r in df.iterrows():
@@ -280,17 +280,17 @@ def verify_primers(df: pd.DataFrame, template: Optional[str]) -> list:
             tm = primer3.calc_tm(seq, mv_conc=50.0, dv_conc=1.5, dntp_conc=0.6, dna_conc=50.0)
             if abs(tm - float(rep)) > 0.6:
                 problems.append(f"{tag} {nm}: Tm recomputed {tm:.1f} vs reported {rep}")
-            if sum(c in "GC" for c in seq[-5:]) > 3:
-                warns.append(f"{tag} {nm}: GC clamp >3 G/C in last 5 nt")
+            if sum(c in "GC" for c in seq[-5:]) > be.PRIMER_MAX_END_GC:
+                warns.append(f"{tag} {nm}: GC clamp >{be.PRIMER_MAX_END_GC} G/C in last 5 nt")
             hp = primer3.calc_hairpin(seq).dg / 1000.0
             hd = primer3.calc_homodimer(seq).dg / 1000.0
-            if hp < -3.0 or hd < -6.0:
+            if hp < be.PRIMER_HAIRPIN_DG or hd < be.PRIMER_DIMER_DG:
                 warns.append(f"{tag} {nm}: hairpin dG {hp:.1f}, self-dimer dG {hd:.1f} kcal/mol")
         he = primer3.calc_heterodimer(f, rv).dg / 1000.0
-        if he < -6.0:
+        if he < be.PRIMER_DIMER_DG:
             warns.append(f"{tag}: primer-dimer dG {he:.1f} kcal/mol")
-        if abs(float(r["Fwd_Tm_C"]) - float(r["Rev_Tm_C"])) > 2.0:
-            warns.append(f"{tag}: Tm difference >2 C")
+        if abs(float(r["Fwd_Tm_C"]) - float(r["Rev_Tm_C"])) > be.PRIMER_MAX_TM_DIFF:
+            warns.append(f"{tag}: Tm difference >{be.PRIMER_MAX_TM_DIFF:g} C")
     out.append(_row("Primers", "Binding sites, amplicon size, Tm recomputed", FAIL if problems else PASS,
                     "; ".join(problems) if problems else f"{len(df)} pair(s) re-derived from the template."))
     out.append(_row("Primers", "Clamp / hairpin / dimer screen", WARN if warns else PASS, "; ".join(warns) if warns else "No issues found."))

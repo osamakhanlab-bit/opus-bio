@@ -9,7 +9,7 @@ import requests
 from Bio import Align, Entrez, SeqIO
 from Bio.SeqUtils.ProtParam import ProteinAnalysis
 
-OPUS_VERSION = "1.3.1"
+OPUS_VERSION = "1.3.2"
 REQUEST_DELAY = 0.35
 
 HEADERS = {
@@ -1171,6 +1171,29 @@ def engineer_cancer_phage_fusion(
 # ------------------------------------------------------------------------------
 # 7. PRIMER3 GC-OPTIMIZED PCR DESIGNER (VERSION-SAFE)
 # ------------------------------------------------------------------------------
+# Primer quality thresholds. Shared by design (filter) and opus_verify (independent re-check) so the tool
+# never designs primers that its own verifier then flags.
+PRIMER_MAX_END_GC = 3        # max G/C in last 5 nt (3' clamp)
+PRIMER_HAIRPIN_DG = -3.0     # kcal/mol; more negative = flagged
+PRIMER_DIMER_DG = -6.0       # kcal/mol; self- and hetero-dimer
+PRIMER_MAX_TM_DIFF = 2.0     # deg C between fwd and rev
+
+
+def primer_pair_issues(fwd: str, rev: str, tm_f: float, tm_r: float) -> list:
+    """Return a list of quality problems for one primer pair (empty list = clean)."""
+    issues = []
+    for nm, s in (("Fwd", fwd), ("Rev", rev)):
+        if sum(c in "GC" for c in s[-5:].upper()) > PRIMER_MAX_END_GC:
+            issues.append(f"{nm}: GC clamp >{PRIMER_MAX_END_GC} G/C in last 5 nt")
+        if primer3.calc_hairpin(s).dg / 1000.0 < PRIMER_HAIRPIN_DG or primer3.calc_homodimer(s).dg / 1000.0 < PRIMER_DIMER_DG:
+            issues.append(f"{nm}: hairpin/self-dimer")
+    if primer3.calc_heterodimer(fwd, rev).dg / 1000.0 < PRIMER_DIMER_DG:
+        issues.append("primer-dimer")
+    if abs(float(tm_f) - float(tm_r)) > PRIMER_MAX_TM_DIFF:
+        issues.append("Tm difference")
+    return issues
+
+
 def design_pcr_primers(
     seq_id: str,
     dna_seq: str,
@@ -1194,7 +1217,8 @@ def design_pcr_primers(
         "PRIMER_MIN_GC": 40.0,
         "PRIMER_MAX_GC": 70.0,
         "PRIMER_PRODUCT_SIZE_RANGE": [[int(min_prod), int(max_prod)]],
-        "PRIMER_NUM_RETURN": int(num_return),
+        "PRIMER_NUM_RETURN": max(int(num_return) * 8, 20),  # over-generate, then drop pairs that fail the quality screen
+        "PRIMER_MAX_END_GC": PRIMER_MAX_END_GC,
     }
 
     design_fn = (
@@ -1207,18 +1231,30 @@ def design_pcr_primers(
     if n_found == 0:
         return pd.DataFrame(), "No valid primer pairs found under current Tm/amplicon constraints. Try widening Max Amplicon or lowering Optimal Tm."
 
-    rows = []
+    rows, rejected = [], 0
     for i in range(n_found):
+        f_seq, r_seq = res[f"PRIMER_LEFT_{i}_SEQUENCE"], res[f"PRIMER_RIGHT_{i}_SEQUENCE"]
+        tm_f, tm_r = round(res[f"PRIMER_LEFT_{i}_TM"], 1), round(res[f"PRIMER_RIGHT_{i}_TM"], 1)
+        if primer_pair_issues(f_seq, r_seq, tm_f, tm_r):
+            rejected += 1
+            continue
         rows.append({
             "Target": seq_id,
-            "Pair": i + 1,
-            "Forward_5to3": res[f"PRIMER_LEFT_{i}_SEQUENCE"],
-            "Reverse_5to3": res[f"PRIMER_RIGHT_{i}_SEQUENCE"],
-            "Fwd_Tm_C": round(res[f"PRIMER_LEFT_{i}_TM"], 1),
-            "Rev_Tm_C": round(res[f"PRIMER_RIGHT_{i}_TM"], 1),
+            "Pair": len(rows) + 1,
+            "Forward_5to3": f_seq,
+            "Reverse_5to3": r_seq,
+            "Fwd_Tm_C": tm_f,
+            "Rev_Tm_C": tm_r,
             "Fwd_GC_%": round(res[f"PRIMER_LEFT_{i}_GC_PERCENT"], 1),
             "Rev_GC_%": round(res[f"PRIMER_RIGHT_{i}_GC_PERCENT"], 1),
             "Amplicon_bp": res[f"PRIMER_PAIR_{i}_PRODUCT_SIZE"],
             "Specificity_Status": "Single-template only — verify on NCBI Primer-BLAST",
         })
-    return pd.DataFrame(rows), None
+        if len(rows) >= int(num_return):
+            break
+    if not rows:
+        return pd.DataFrame(), (f"Primer3 returned {n_found} candidate pair(s) but all failed the clamp/hairpin/dimer screen. "
+                                "Widen the amplicon range or change the optimal Tm.")
+    out_df = pd.DataFrame(rows)
+    out_df.attrs["rejected_by_screen"] = rejected
+    return out_df, None

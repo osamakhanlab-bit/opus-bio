@@ -108,3 +108,18 @@ class TestOnlineWithFakeGetter(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class TestPrimerDesignMatchesVerifier(unittest.TestCase):
+    def test_designed_primers_pass_own_screen(self):
+        import random
+        random.seed(7)
+        tpl = "".join(random.choice("ACGT") for _ in range(600))
+        df, err = be.design_pcr_primers("TEST", tpl, min_prod=120, max_prod=380, opt_tm=62.0, num_return=3)
+        self.assertIsNone(err)
+        self.assertGreater(len(df), 0)
+        for _, r in df.iterrows():
+            self.assertEqual(be.primer_pair_issues(r["Forward_5to3"], r["Reverse_5to3"], r["Fwd_Tm_C"], r["Rev_Tm_C"]), [])
+        rows = pd.DataFrame(ov.verify_primers(df, tpl))
+        self.assertEqual(rows[rows.Status == ov.WARN].shape[0], 0, rows.to_string())
+        self.assertEqual(rows[rows.Status == ov.FAIL].shape[0], 0, rows.to_string())

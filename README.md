@@ -1,6 +1,12 @@
-# OPUS 1.3.1 — Organism Profiling & Unified Sequence System
+# OPUS 1.3.2 — Organism Profiling & Unified Sequence System
 
 Pre-lab discovery workbench (NCBI, BacDive, KEGG, Primer3, phage screening) for the Wake-and-Lyse project.
+
+## What's new in 1.3.2
+- **Primer design now applies the same clamp / hairpin / dimer screen the verifier uses** (shared thresholds in `bio_engine.py`), so designed pairs no longer come back flagged. Primer3 is also told `PRIMER_MAX_END_GC=3`.
+
+## Fixed in 1.3.1
+- pVIII leader is 23 aa (was 24); construct is 300 bp. KEGG missing-strain list never truncated. Phage annotation breakdown (`named / hypothetical / generic_unnamed / unannotated`).
 
 ## What's new in 1.3.0
 - **Phage keyword screen rewritten:** word-boundary matching (no more `antitoxin` → toxin, `paralog` → parA),
