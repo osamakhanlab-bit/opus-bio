@@ -524,6 +524,12 @@ defaults = {
 for k, v in defaults.items():
     if k not in st.session_state:
         st.session_state[k] = v
+if st.session_state["batch_zip"] is None:
+    try:
+        with open("/tmp/opus_last_batch.zip", "rb") as _zf:
+            st.session_state["batch_zip"] = _zf.read()
+    except Exception:
+        pass
 
 
 def reset_organism_outputs(new_org: str):
@@ -837,30 +843,49 @@ def snapshot_current_run(label: str, online_ran: bool) -> dict:
     }
 
 
+_BATCH_ZIP_CACHE = "/tmp/opus_last_batch.zip"
+
+
+def _persist_batch_progress(results: list):
+    """Save batch results + ZIP incrementally after every organism so an early click or reconnect never loses data."""
+    zip_bytes = _safe_build_batch_zip(results, be.OPUS_VERSION, be.utc_now_str())
+    st.session_state["batch_results"] = list(results)
+    st.session_state["batch_zip"] = zip_bytes
+    try:
+        with open(_BATCH_ZIP_CACHE, "wb") as _f:
+            _f.write(zip_bytes)
+    except Exception:
+        pass
+
+
 def run_batch_scan(presets: list):
-    """Complete search + online cross-check for every preset, one after another, then build one ZIP.
+    """Complete search + online cross-check for every preset, one after another, saving the ZIP after each organism.
     A failure in one organism is recorded and the scan carries on with the next."""
     results = []
-    bar = st.progress(0.0, text="Starting all-organism scan...")
+    st.session_state["batch_results"] = []
+    st.session_state["batch_zip"] = None
+    bar = st.progress(0.0, text="Starting all-organism scan — keep this tab open and do not click buttons until 100%...")
     for i, (label, full) in enumerate(presets):
-        bar.progress(i / len(presets), text=f"[{i + 1}/{len(presets)}] {full}: complete search")
+        bar.progress(i / len(presets), text=f"[{i + 1}/{len(presets)}] {full}: complete search (do not click away yet)")
         try:
             run_complete_pipeline(full)
             _bd = st.session_state["atlas_bacdive"]
             if st.session_state["wake_df"].empty and st.session_state["atlas_ncbi"] is None and not (_bd and _bd.get("found")):
                 raise RuntimeError("search returned no data (name not resolved or databases unreachable)")
-            bar.progress((i + 0.6) / len(presets), text=f"[{i + 1}/{len(presets)}] {full}: online cross-check")
-            on = opus_verify.run_online(
-                st.session_state["wake_df"],
-                taxon=str((st.session_state.get("atlas_ncbi") or {}).get("tax_id") or ""),
-            )
+            bar.progress((i + 0.65) / len(presets), text=f"[{i + 1}/{len(presets)}] {full}: online UniProt + KEGG cross-check...")
+            try:
+                on = opus_verify.run_online(
+                    st.session_state["wake_df"],
+                    taxon=str((st.session_state.get("atlas_ncbi") or {}).get("tax_id") or ""),
+                )
+            except Exception:
+                on = pd.DataFrame()
             st.session_state["verify_online_df"] = on if not on.empty else None
             results.append(snapshot_current_run(label, online_ran=not on.empty))
         except Exception as e:
             results.append({"label": label, "organism": full, "error": f"{type(e).__name__}: {e}"})
-    bar.progress(1.0, text="All-organism scan finished. Download the ZIP from EXPORT WORKFLOW (sidebar).")
-    st.session_state["batch_results"] = results
-    st.session_state["batch_zip"] = _safe_build_batch_zip(results, be.OPUS_VERSION, be.utc_now_str())
+        _persist_batch_progress(results)
+    bar.progress(1.0, text="All 6 organisms finished! Download the ZIP below or from EXPORT WORKFLOW (sidebar).")
 
 
 # ------------------------------------------------------------------------------
@@ -1026,8 +1051,24 @@ if st.session_state.pop("_run_batch", False):
     run_batch_scan(PRESET_ORGANISMS)
     st.rerun()
 
+if st.session_state.get("batch_zip"):
+    _n_res = len(st.session_state.get("batch_results") or [])
+    _n_ok = sum(1 for _r in (st.session_state.get("batch_results") or []) if not _r.get("error"))
+    _label_zip = (
+        f"DOWNLOAD ALL ORGANISMS (.ZIP) — {_n_ok}/{_n_res} PACKAGED"
+        if _n_res else "DOWNLOAD LAST ALL-ORGANISM SCAN (.ZIP)"
+    )
+    st.download_button(
+        _label_zip,
+        data=st.session_state["batch_zip"],
+        file_name=f"OPUS_v{be.OPUS_VERSION}_AllOrganisms_{datetime.date.today()}.zip",
+        mime="application/zip",
+        type="primary",
+        use_container_width=True,
+        key="main_batch_zip_btn",
+    )
 if st.session_state.get("batch_results"):
-    with st.expander("Last all-organism scan", expanded=False):
+    with st.expander("Last all-organism scan", expanded=True):
         _rows = []
         for _r in st.session_state["batch_results"]:
             _c = _r.get("counts", {})
