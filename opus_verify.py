@@ -38,16 +38,48 @@ NATIVE_PVIII_PRECURSOR = "MKKSLVLKASVAVATLVPMLSFAAEGDDPAKAAFNSLQASATEYIGYAWAMVVV
 # cross-check and the offline length sanity check. Windows are deliberately wide: they catch a wrong
 # locus (e.g. a neighbouring gene), not natural strain variation.
 EXPECTED = {
-    "dctA": (["dicarboxylate", "dctA", "carrier"], (380, 520)),
-    "aceE": (["pyruvate dehydrogenase", "aceE"], (800, 1000)),
-    "dadX": (["alanine racemase", "dadX"], (300, 420)),
-    "dadA": (["dehydrogenase", "dadA"], (380, 500)),
-    "mtlK": (["abc", "atp-binding", "mannitol", "maltose", "sugar", "mtlK"], (280, 450)),
-    "mtlD": (["mannitol", "dehydrogenase", "mtlD"], (350, 560)),
-    "hpf": (["hibernation", "ribosome-associated", "hpf", "yfia", "raia"], (80, 260)),
-    "rmf": (["ribosome modulation", "rmf"], (40, 100)),
-    "hflX": (["hflx", "gtpase"], (330, 520)),
+    # gene: (expected product words, (min_aa, max_aa), words that mean the WRONG paralog was picked)
+    "dctA": (["dicarboxylate", "dctA", "carrier"], (380, 520), []),
+    "aceE": (["pyruvate dehydrogenase", "aceE"], (800, 1000), []),
+    # K01775 covers BOTH alanine racemases: biosynthetic alr and catabolic dadX. A locus whose
+    # product says "biosynthetic" is alr, not the catabolic gene this axis claims.
+    "dadX": (["alanine racemase", "dadX"], (300, 420), ["biosynthetic", "alr"]),
+    "dadA": (["d-amino acid dehydrogenase", "dadA"], (380, 500), []),
+    "mtlK": (["abc", "atp-binding", "mannitol", "maltose", "sugar", "mtlK"], (280, 450), []),
+    "mtlD": (["mannitol", "dehydrogenase", "mtlD"], (350, 560), []),
+    "hpf": (["hibernation", "ribosome-associated", "hpf", "yfia", "raia"], (80, 260), []),
+    "rmf": (["ribosome modulation", "rmf"], (40, 100), []),
+    "hflX": (["hflx", "gtpase", "gtp-binding"], (330, 520), []),
 }
+
+# KEGG often answers "(RefSeq) hypothetical protein" / "GTP-binding protein": uninformative, not wrong.
+_UNINFORMATIVE = re.compile(r"hypothetical|uncharacteri[sz]ed|^\(refseq\)\s*(protein)?$", re.IGNORECASE)
+
+
+def _expected(gene):
+    kws, win, bad = EXPECTED.get(gene, ([], (0, 10**9), []))
+    return kws, win, bad
+
+
+def check_product_name(gene: str, name: str):
+    """Return (status, detail) for a product name from KEGG or UniProt.
+    FAIL  - name contains a word that means a different paralog was picked
+    WARN  - name mentions none of the expected words
+    INFO  - name is uninformative (hypothetical / bare 'protein')
+    PASS  - name is consistent"""
+    kws, _, bad = _expected(gene)
+    low = (name or "").lower()
+    hit_bad = [w for w in bad if w.lower() in low]
+    if hit_bad:
+        return FAIL, (f"product name says {hit_bad!r}: this locus is a different paralog from the one this "
+                      f"axis claims for {gene}. Pick the correct locus or correct the axis description.")
+    if not low.strip():
+        return SKIP, "no product name returned"
+    if _UNINFORMATIVE.search(low.replace("(refseq)", "").strip() or "x") and not any(w.lower() in low for w in kws):
+        return INFO, f"KEGG/UniProt name is uninformative ({name!r}); cannot confirm identity from the name alone."
+    if kws and not any(w.lower() in low for w in kws):
+        return WARN, f"name {name!r} mentions none of {kws}"
+    return PASS, "product name consistent"
 
 
 def _row(module, check, status, detail):
@@ -119,6 +151,22 @@ def verify_wake_table(df: pd.DataFrame, total: int) -> list:
                         "Re-run with OPUS >=1.3.2."))
     if noload:
         out.append(_row("KEGG KO", "Locus format", FAIL, f"Malformed example locus for: {', '.join(noload)}"))
+    if "Locus_Choice_Basis" in df.columns:
+        arb = df[df["Locus_Choice_Basis"] == "arbitrary"]
+        if not arb.empty:
+            out.append(_row("KEGG KO", "Example locus resolved to the right paralog", WARN,
+                            "Could not tell which locus is the named gene for " + ", ".join(arb["Gene"])
+                            + "; KEGG's first locus was used. Confirm the locus by hand."))
+        else:
+            out.append(_row("KEGG KO", "Example locus resolved to the right paralog", PASS,
+                            "Each example locus matches its gene by KEGG symbol/definition or is the only locus for that KO."))
+    if "N_Loci_Example_Org" in df.columns:
+        par = df[df["N_Loci_Example_Org"].fillna(1).astype(int) > 1]
+        if not par.empty:
+            out.append(_row("KEGG KO", "One KO, several genes in the same genome", WARN,
+                            "; ".join(f"{r['Gene']}: {int(r['N_Loci_Example_Org'])} loci in {str(r['Example_Locus']).split(':')[0]} "
+                                      f"({r.get('All_Loci_Example_Org', '')})" for _, r in par.iterrows())
+                            + ". Example_Locus is only the first one KEGG returned; confirm it is the paralog this axis means."))
     var = df[df["Conservation_%"].astype(float).between(0.1, 99.9)]
     if not var.empty:
         out.append(_row("KEGG KO", "Variable KOs need orthogonal confirmation", INFO,
@@ -325,12 +373,51 @@ def _kegg_record(locus: str, getter: Callable) -> dict:
     return {"ko": ko.group(1) if ko else None, "name": name.group(1).strip() if name else "", "aa_len": int(aa.group(1)) if aa else None}
 
 
-def _uniprot_for_kegg(locus: str, getter: Callable) -> Optional[dict]:
-    j = getter("https://rest.uniprot.org/uniprotkb/search",
-               params={"query": f"xref:kegg-{locus}", "fields": "accession,protein_name,gene_names,length,reviewed", "format": "json", "size": 3},
-               expect_json=True)
-    res = j.get("results", [])
+def _err(e: Exception) -> str:
+    """Readable one-liner for a failed request: status code if the server sent one."""
+    resp = getattr(e, "response", None)
+    code = getattr(resp, "status_code", None)
+    url = str(getattr(getattr(resp, "request", None), "url", "") or getattr(resp, "url", ""))
+    head = f"HTTP {code}" if code else type(e).__name__
+    body = ""
+    if resp is not None:
+        try:
+            body = " " + re.sub(r"\s+", " ", resp.text)[:160]
+        except Exception:
+            body = ""
+    return (head + (f" for {url.split('?')[0]}" if url else "") + body).strip()
+
+
+_UNIPROT_FIELDS = "accession,protein_name,gene_names,length,reviewed"
+
+
+def _uniprot_for_kegg(locus: str, getter: Callable, gene: str = "", taxon: str = "") -> Optional[dict]:
+    """Look the locus up in UniProt by KEGG cross-reference.
+
+    The KEGG locus contains a colon (pae:PA0119). Unquoted, `xref:kegg-pae:PA0119` is rejected by
+    the UniProt query parser with HTTP 400 - which is why every UniProt row came back SKIP. The
+    value must be quoted. A gene+organism search is tried as a fallback.
+    """
+    queries = [f'xref:"kegg-{locus}"']
+    bare = locus.split(":", 1)[1] if ":" in locus else locus
+    queries.append(f'xref:"kegg-{bare}"')
+    if gene and str(taxon).isdigit():
+        queries.append(f'gene:{gene} AND organism_id:{taxon}')
+    res, last = [], None
+    for q in queries:
+        try:
+            j = getter("https://rest.uniprot.org/uniprotkb/search",
+                       params={"query": q, "fields": _UNIPROT_FIELDS, "format": "json", "size": 3},
+                       expect_json=True)
+        except Exception as e:
+            last = e
+            continue
+        res = j.get("results", [])
+        if res:
+            break
     if not res:
+        if last is not None:
+            raise last
         return None
     r = res[0]
     desc = r.get("proteinDescription", {})
@@ -339,7 +426,7 @@ def _uniprot_for_kegg(locus: str, getter: Callable) -> Optional[dict]:
             "len": r.get("sequence", {}).get("length"), "reviewed": "reviewed" in str(r.get("entryType", "")).lower() and "unreviewed" not in str(r.get("entryType", "")).lower()}
 
 
-def run_online(wake_df: pd.DataFrame, getter: Optional[Callable] = None) -> pd.DataFrame:
+def run_online(wake_df: pd.DataFrame, getter: Optional[Callable] = None, taxon: Optional[str] = None) -> pd.DataFrame:
     """Cross-check every KO example locus against KEGG's own record and UniProt.
     Returns rows in the same Module/Check/Status/Detail format. Never raises: failures become SKIP."""
     getter = getter or be.safe_get
@@ -350,29 +437,32 @@ def run_online(wake_df: pd.DataFrame, getter: Optional[Callable] = None) -> pd.D
         gene, loc, ko = r["Gene"], str(r["Example_Locus"]), r["KO_ID"]
         if ":" not in loc:
             continue
-        kws, (lo, hi) = EXPECTED.get(gene, ([], (0, 10**9)))
+        kws, (lo, hi), _bad = _expected(gene)
         try:
             k = _kegg_record(loc, getter)
         except Exception as e:
-            rows.append(_row("Online", f"{gene} {loc} KEGG record", SKIP, f"unreachable: {type(e).__name__}"))
+            rows.append(_row("Online", f"{gene} {loc} KEGG record", SKIP, f"unreachable: {_err(e)}"))
             continue
         ok_ko = k["ko"] == ko
         rows.append(_row("Online", f"{gene} {loc}: KEGG says KO {k['ko']}", PASS if ok_ko else FAIL,
                          f"expected {ko}; KEGG definition: {k['name']}"))
+        # KEGG's own DEFINITION is checked here too: without this, a wrong paralog only shows up
+        # in the UniProt row, which is skipped whenever UniProt is unreachable.
+        st_k, det_k = check_product_name(gene, k["name"])
+        rows.append(_row("Online", f"{gene} {loc}: KEGG product '{k['name']}'", st_k, det_k))
         if k["aa_len"]:
             rows.append(_row("Online", f"{gene} protein length {k['aa_len']} aa", PASS if lo <= k["aa_len"] <= hi else WARN,
                              f"expected window {lo}-{hi} aa"))
         try:
-            u = _uniprot_for_kegg(loc, getter)
+            u = _uniprot_for_kegg(loc, getter, gene=gene, taxon=str(taxon or ""))
         except Exception as e:
-            rows.append(_row("Online", f"{gene} UniProt lookup", SKIP, f"unreachable: {type(e).__name__}"))
+            rows.append(_row("Online", f"{gene} UniProt lookup", SKIP, f"unreachable: {_err(e)}"))
             continue
         if not u:
             rows.append(_row("Online", f"{gene} UniProt entry", WARN, f"no UniProt entry cross-references {loc}"))
             continue
-        name_ok = (not kws) or any(w.lower() in (u["name"] or "").lower() for w in kws)
-        rows.append(_row("Online", f"{gene} UniProt {u['acc']}: '{u['name']}'", PASS if name_ok else WARN,
-                         f"expected one of {kws}" if not name_ok else "product name consistent"))
+        st_u, det_u = check_product_name(gene, u["name"])
+        rows.append(_row("Online", f"{gene} UniProt {u['acc']}: '{u['name']}'", st_u, det_u))
         if k["aa_len"] and u["len"]:
             rows.append(_row("Online", f"{gene} KEGG vs UniProt length", PASS if k["aa_len"] == u["len"] else WARN,
                              f"{k['aa_len']} vs {u['len']} aa"))

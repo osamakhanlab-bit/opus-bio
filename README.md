@@ -2,6 +2,21 @@
 
 Pre-lab discovery workbench (NCBI, BacDive, KEGG, Primer3, phage screening) for the Wake-and-Lyse project.
 
+## What's new in 1.3.5
+- **Example locus now resolves to the right paralog.** One KO can cover several genes in one genome
+  (K01775 covers the biosynthetic racemase *alr* AND the catabolic *dadX*); KEGG returns them in an
+  arbitrary order, so 1.3.0-1.3.4 could cite *alr* as the example locus for *dadX*. The locus is now
+  matched by KEGG gene symbol, then definition, and the basis is recorded in `Locus_Choice_Basis`.
+  New columns: `N_Loci_Example_Org`, `All_Loci_Example_Org`, `Locus_Choice_Basis`.
+- **Online cross-check now checks KEGG's product name too**, not only the KO id and protein length,
+  with per-gene "wrong paralog" words. A locus named "biosynthetic ..." now FAILs for *dadX* even when
+  UniProt is unreachable.
+- **UniProt lookup fixed.** The KEGG locus contains a colon (`pae:PA0119`); unquoted,
+  `xref:kegg-pae:PA0119` is rejected by the UniProt query parser with HTTP 400, which is why every
+  UniProt row came back SKIP. The xref is now quoted, with bare-locus and gene+organism fallbacks.
+- **Failed requests report the real status code and server message** instead of bare `HTTPError`.
+- *dadX*'s role text now states that K01775 does not separate the biosynthetic and catabolic racemase.
+
 ## What's new in 1.3.3
 - Closed-loop JSON gains `warnings` (unverified lifestyle, unset dormancy model, implausibly low hypothetical %, variable KOs that may be gene-call gaps, strain mismatch) and `design.constraints.control_specs` (osmotic control must match Na+/osmolarity/pH per substrate).
 - Schema validates `prime_window_h`: must be 0/null for `simultaneous`, > 0 for `wake_first`/`phage_first`.

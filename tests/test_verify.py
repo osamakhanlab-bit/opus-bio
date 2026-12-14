@@ -1,6 +1,7 @@
 """Offline tests for the 1.3.1 fixes and the verification layer. Run: python -m unittest discover -s tests -v"""
 import os, sys, unittest
 import pandas as pd
+import requests
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 import bio_engine as be
 import opus_verify as ov
@@ -123,3 +124,133 @@ class TestPrimerDesignMatchesVerifier(unittest.TestCase):
         rows = pd.DataFrame(ov.verify_primers(df, tpl))
         self.assertEqual(rows[rows.Status == ov.WARN].shape[0], 0, rows.to_string())
         self.assertEqual(rows[rows.Status == ov.FAIL].shape[0], 0, rows.to_string())
+
+
+class TestOnlineCrossCheck(unittest.TestCase):
+    """run_online with a fake getter: no network, but the real query strings and verdicts."""
+
+    def wake(self, gene="dadX", ko="K01775", locus="pae:PA4930"):
+        return pd.DataFrame([{"Gene": gene, "KO_ID": ko, "Example_Locus": locus,
+                              "Substrate_or_Axis": "L-Alanine", "Conservation_%": 100.0, "Strains": "22/22"}])
+
+    def fake(self, kegg_name, uniprot_name="catabolic alanine racemase", aa=358):
+        calls = []
+
+        def getter(url, params=None, expect_json=False, timeout=30):
+            calls.append((url, dict(params or {})))
+            if "rest.kegg.jp" in url:
+                return f"ENTRY       x CDS\nDEFINITION  {kegg_name}\nORTHOLOGY   K01775 alr\nAASEQ       {aa}\n"
+            return {"results": [{"primaryAccession": "P00000", "entryType": "UniProtKB reviewed (Swiss-Prot)",
+                                 "proteinDescription": {"recommendedName": {"fullName": {"value": uniprot_name}}},
+                                 "sequence": {"length": aa}}]}
+        return getter, calls
+
+    def rows(self, df):
+        return {r["Check"]: r["Status"] for _, r in df.iterrows()}
+
+    def test_wrong_paralog_fails_on_kegg_name_alone(self):
+        getter, _ = self.fake("(RefSeq) biosynthetic alanine racemase", uniprot_name="alanine racemase, biosynthetic")
+        df = ov.run_online(self.wake(), getter=getter)
+        bad = [r for _, r in df.iterrows() if r["Status"] == ov.FAIL]
+        self.assertTrue(any("KEGG product" in r["Check"] for r in bad), df.to_string())
+        self.assertIn("different paralog", bad[0]["Detail"])
+
+    def test_correct_paralog_passes(self):
+        getter, _ = self.fake("(RefSeq) catabolic alanine racemase DadX")
+        df = ov.run_online(self.wake(), getter=getter)
+        self.assertNotIn(ov.FAIL, set(df["Status"]))
+
+    def test_uniprot_xref_query_is_quoted(self):
+        getter, calls = self.fake("(RefSeq) catabolic alanine racemase DadX")
+        ov.run_online(self.wake(), getter=getter, taxon="287")
+        q = [c[1].get("query") for c in calls if "uniprot" in c[0]]
+        self.assertTrue(q, "no UniProt call made")
+        self.assertEqual(q[0], 'xref:"kegg-pae:PA4930"')
+
+    def test_uniprot_error_reports_status_code(self):
+        class Resp:
+            status_code = 400
+            text = "invalid query"
+            url = "https://rest.uniprot.org/uniprotkb/search"
+            request = None
+        err = requests.HTTPError("400 Client Error"); err.response = Resp()
+
+        def getter(url, params=None, expect_json=False, timeout=30):
+            if "rest.kegg.jp" in url:
+                return "DEFINITION  (RefSeq) catabolic alanine racemase DadX\nORTHOLOGY   K01775 alr\nAASEQ       358\n"
+            raise err
+        df = ov.run_online(self.wake(), getter=getter)
+        detail = " ".join(df[df["Status"] == ov.SKIP]["Detail"])
+        self.assertIn("HTTP 400", detail)
+        self.assertIn("invalid query", detail)
+
+    def test_uninformative_kegg_name_is_info_not_pass(self):
+        getter, _ = self.fake("(RefSeq) hypothetical protein", uniprot_name="hibernation promoting factor", aa=102)
+        df = ov.run_online(self.wake(gene="hpf", ko="K05808", locus="pae:PA4463"), getter=getter)
+        st = self.rows(df)
+        self.assertEqual([v for k, v in st.items() if "KEGG product" in k], [ov.INFO])
+
+
+class TestParalogColumn(unittest.TestCase):
+    def test_multiple_loci_in_one_genome_warns(self):
+        df = pd.DataFrame([{"Gene": "dadX", "KO_ID": "K01775", "Example_Locus": "pae:PA4930",
+                            "Strains": "22/22", "Conservation_%": 100.0, "Missing_Strains": "",
+                            "N_Loci_Example_Org": 2, "All_Loci_Example_Org": "pae:PA4930, pae:PA5303"}])
+        out = ov.verify_wake_table(df, 22)
+        hit = [r for r in out if "several genes" in r["Check"]]
+        self.assertTrue(hit)
+        self.assertEqual(hit[0]["Status"], ov.WARN)
+        self.assertIn("pae:PA5303", hit[0]["Detail"])
+
+    def test_single_locus_no_warning(self):
+        df = pd.DataFrame([{"Gene": "dctA", "KO_ID": "K11103", "Example_Locus": "pae:PA0119",
+                            "Strains": "22/22", "Conservation_%": 100.0, "Missing_Strains": "",
+                            "N_Loci_Example_Org": 1, "All_Loci_Example_Org": "pae:PA0119"}])
+        self.assertFalse([r for r in ov.verify_wake_table(df, 22) if "several genes" in r["Check"]])
+
+
+class TestLocusPicker(unittest.TestCase):
+    """K01775 lists both alanine racemases in one genome; dadX must not resolve to alr."""
+
+    LIST = ("pae:PA4930\talr; biosynthetic alanine racemase\n"
+            "pae:PA5302\tdadX; catabolic alanine racemase\n")
+
+    def getter(self, txt=None):
+        def g(url, params=None, expect_json=False, timeout=30):
+            return self.LIST if txt is None else txt
+        return g
+
+    def test_picks_by_symbol(self):
+        loc, basis = be.pick_representative_locus(["pae:PA4930", "pae:PA5302"], "dadX", getter=self.getter())
+        self.assertEqual((loc, basis), ("pae:PA5302", "symbol"))
+
+    def test_picks_other_paralog_for_alr(self):
+        loc, _ = be.pick_representative_locus(["pae:PA4930", "pae:PA5302"], "alr", getter=self.getter())
+        self.assertEqual(loc, "pae:PA4930")
+
+    def test_picks_by_definition_when_symbol_absent(self):
+        txt = "pae:PA0001\thypothetical protein\npae:PA0002\tribosome modulation factor Rmf\n"
+        loc, basis = be.pick_representative_locus(["pae:PA0001", "pae:PA0002"], "rmf", getter=self.getter(txt))
+        self.assertEqual((loc, basis), ("pae:PA0002", "definition"))
+
+    def test_single_locus_needs_no_lookup(self):
+        def boom(*a, **k):
+            raise AssertionError("should not call KEGG for a single locus")
+        self.assertEqual(be.pick_representative_locus(["pae:PA0119"], "dctA", getter=boom),
+                         ("pae:PA0119", "only_locus"))
+
+    def test_unresolvable_is_flagged_arbitrary(self):
+        txt = "pae:PA0001\thypothetical protein\npae:PA0002\thypothetical protein\n"
+        loc, basis = be.pick_representative_locus(["pae:PA0001", "pae:PA0002"], "mtlK", getter=self.getter(txt))
+        self.assertEqual(basis, "arbitrary")
+        df = pd.DataFrame([{"Gene": "mtlK", "KO_ID": "K10111", "Example_Locus": loc, "Strains": "22/22",
+                            "Conservation_%": 100.0, "Missing_Strains": "", "N_Loci_Example_Org": 2,
+                            "All_Loci_Example_Org": txt, "Locus_Choice_Basis": basis}])
+        hit = [r for r in ov.verify_wake_table(df, 22) if "right paralog" in r["Check"]]
+        self.assertEqual(hit[0]["Status"], ov.WARN)
+
+    def test_kegg_unreachable_does_not_crash(self):
+        def boom(*a, **k):
+            raise RuntimeError("network down")
+        loc, basis = be.pick_representative_locus(["pae:PA4930", "pae:PA5302"], "dadX", getter=boom)
+        self.assertEqual((loc, basis), ("pae:PA4930", "arbitrary"))

@@ -675,7 +675,10 @@ with st.sidebar:
     st.caption(opus_verify.summarize(_vdf))
     if st.button("RUN ONLINE CROSS-CHECK (UniProt + KEGG)", use_container_width=True):
         with st.spinner("Cross-checking KO loci against KEGG records and UniProt..."):
-            _on = opus_verify.run_online(st.session_state["wake_df"])
+            _on = opus_verify.run_online(
+                st.session_state["wake_df"],
+                taxon=str((st.session_state.get("atlas_ncbi") or {}).get("tax_id") or ""),
+            )
         if _on.empty:
             st.warning("Nothing to cross-check yet: run the Wake-and-Lyse KO analysis first.")
         else:

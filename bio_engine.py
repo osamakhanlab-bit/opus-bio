@@ -9,7 +9,7 @@ import requests
 from Bio import Align, Entrez, SeqIO
 from Bio.SeqUtils.ProtParam import ProteinAnalysis
 
-OPUS_VERSION = "1.3.3"
+OPUS_VERSION = "1.3.5"
 REQUEST_DELAY = 0.35
 
 HEADERS = {
@@ -445,7 +445,7 @@ WAKE_TARGETS = [
     # Universal KEGG Orthologs (KO) — works across ANY bacterial species in KEGG
     ("Sodium Fumarate", "dctA", "ko:K11103", "Metabolite Uptake", "C4-dicarboxylate (fumarate/malate) uptake transporter"),
     ("Sodium Pyruvate", "aceE", "ko:K00163", "Central Metabolism", "Pyruvate dehydrogenase E1 entry into TCA cycle"),
-    ("L-Alanine", "dadX", "ko:K01775", "Amino-Acid Catabolism", "Catabolic alanine racemase (L-Ala -> D-Ala)"),
+    ("L-Alanine", "dadX", "ko:K01775", "Amino-Acid Catabolism", "Alanine racemase (L-Ala -> D-Ala). NOTE: K01775 covers both the biosynthetic (alr) and catabolic (dadX) racemase, so KO presence does not prove the catabolic route; check which paralog the example locus is."),
     ("L-Alanine", "dadA", "ko:K00285", "Amino-Acid Catabolism", "D-amino acid dehydrogenase (D-Ala -> pyruvate)"),
     ("D-Mannitol", "mtlK", "ko:K10111", "Metabolite Uptake", "Mannitol/maltose ABC transporter ATP-binding subunit"),
     ("D-Mannitol", "mtlD", "ko:K00045", "Sugar-Alcohol Catabolism", "Mannitol-2-dehydrogenase (mannitol -> fructose)"),
@@ -453,6 +453,53 @@ WAKE_TARGETS = [
     ("Ribosome Dormancy", "rmf", "ko:K03812", "Ribosome Preservation", "Ribosome modulation factor: auxiliary dormancy factor"),
     ("Ribosome Rescue", "hflX", "ko:K03665", "Ribosome Reactivation", "GTPase HflX: associated with splitting/rescuing hibernating 100S/70S ribosomes"),
 ]
+
+
+def kegg_locus_symbols(loci: list, getter=None) -> dict:
+    """locus -> (symbol, definition) from KEGG's /list endpoint (up to 10 loci per call)."""
+    getter = getter or safe_get
+    out = {}
+    loci = [l for l in loci if l]
+    for i in range(0, len(loci), 10):
+        chunk = loci[i:i + 10]
+        try:
+            txt = getter("https://rest.kegg.jp/list/" + "+".join(chunk))
+        except Exception:
+            continue
+        for ln in txt.splitlines():
+            parts = ln.split("\t")
+            if len(parts) < 2:
+                continue
+            locus, rest = parts[0].strip(), parts[1].strip()
+            sym, _, defn = rest.partition(";")
+            out[locus] = (sym.strip(), (defn or rest).strip())
+    return out
+
+
+def pick_representative_locus(loci: list, gene: str, getter=None):
+    """Choose which of an organism's loci for one KO actually is `gene`.
+
+    One KO can cover several paralogs in the same genome (K01775 covers the biosynthetic
+    racemase alr AND the catabolic dadX). KEGG returns them in an arbitrary order, so taking
+    loci[0] can silently pick the wrong gene. Prefer a locus whose KEGG gene symbol or
+    definition names the gene; fall back to the first locus and say so.
+
+    Returns (locus, basis) where basis is 'symbol', 'definition', 'only_locus' or 'arbitrary'.
+    """
+    if not loci:
+        return "Not found", "none"
+    if len(loci) == 1:
+        return loci[0], "only_locus"
+    info = kegg_locus_symbols(loci, getter=getter)
+    g = (gene or "").lower()
+    for locus in loci:
+        sym = (info.get(locus, ("", ""))[0] or "").lower()
+        if g and g in [t.strip() for t in sym.split(",")]:
+            return locus, "symbol"
+    for locus in loci:
+        if g and g in (info.get(locus, ("", ""))[1] or "").lower():
+            return locus, "definition"
+    return loci[0], "arbitrary"
 
 
 def run_wake_and_lyse_conservation(organism: str = "Pseudomonas aeruginosa"):
@@ -502,6 +549,7 @@ def run_wake_and_lyse_conservation(organism: str = "Pseudomonas aeruginosa"):
     for substrate, gene, ko_id, cat, role in WAKE_TARGETS:
         present_orgs = set()
         matched_loci = []
+        loci_by_org = {}          # org_code -> every locus KEGG links to this KO (paralogs included)
         try:
             links = safe_get(f"https://rest.kegg.jp/link/genes/{ko_id}")
             for ln in links.splitlines():
@@ -510,6 +558,7 @@ def run_wake_and_lyse_conservation(organism: str = "Pseudomonas aeruginosa"):
                     locus = parts[1].strip()
                     org_code = locus.split(":")[0]
                     if org_code in org_code_set:
+                        loci_by_org.setdefault(org_code, []).append(locus)
                         if org_code not in present_orgs:
                             present_orgs.add(org_code)
                             matched_loci.append(locus)
@@ -520,7 +569,12 @@ def run_wake_and_lyse_conservation(organism: str = "Pseudomonas aeruginosa"):
         n_hit = len(present_orgs)
         pct = round(100.0 * n_hit / total, 1)
         missing = sorted(org_code_set - present_orgs)
-        rep_locus = matched_loci[0] if matched_loci else "Not found"
+        first_locus = matched_loci[0] if matched_loci else "Not found"
+        rep_org = first_locus.split(":")[0] if ":" in first_locus else ""
+        rep_org_loci = loci_by_org.get(rep_org, [])
+        # One KO can map to several genes in ONE genome (K01775 -> biosynthetic alr AND catabolic
+        # dadX), so resolve which locus really is this gene instead of trusting KEGG's order.
+        rep_locus, rep_basis = pick_representative_locus(rep_org_loci, gene) if rep_org_loci else (first_locus, "none")
         # Never truncate silently: show up to 5 codes, state the true total, and keep the FULL list in Missing_Strains.
         if len(missing) > 5:
             shown = f"{', '.join(missing[:5])} (+{len(missing) - 5} more; see Missing_Strains)"
@@ -546,6 +600,9 @@ def run_wake_and_lyse_conservation(organism: str = "Pseudomonas aeruginosa"):
             "Strains": f"{n_hit}/{total}",
             "Conservation_%": pct,
             "Status": status,
+            "N_Loci_Example_Org": len(rep_org_loci),
+            "All_Loci_Example_Org": ", ".join(rep_org_loci),
+            "Locus_Choice_Basis": rep_basis,
             "N_Missing": len(missing),
             "Missing_Strains": ", ".join(missing),
             "Evidence_Type": "KEGG KO presence (not phenotypic proof)",
