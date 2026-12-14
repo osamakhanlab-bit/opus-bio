@@ -192,12 +192,42 @@ def verify_wake_table(df: pd.DataFrame, total: int) -> list:
                             "No KO route found for " + ", ".join(none["Gene"])
                             + ". That means this OPUS KO set does not cover the substrate for this organism, not that the organism cannot use it."))
     var = df[df["Conservation_%"].astype(float).between(0.1, 99.9)]
+    if "tBLASTn_Checked" in var.columns:
+        var = var[var["tBLASTn_Checked"].fillna("").astype(str) == ""]
     if not var.empty:
         out.append(_row("KEGG KO", "Variable KOs need orthogonal confirmation", INFO,
                         "Absence of a KO in KEGG can be an annotation gap, not a true gene loss. Confirm "
                         + ", ".join(var["Gene"]) + " by BLASTP / tBLASTn against the missing genomes before calling it variable."
                         + (" rmf is a very short ORF (~55-70 aa) and short ORFs are the ones annotation pipelines miss most often: "
                            "treat its 'variable' status as unconfirmed until tBLASTn has been run." if "rmf" in set(var["Gene"]) else "")))
+    return out
+
+
+def verify_confirmation(df: pd.DataFrame) -> list:
+    """Rows describing the optional tBLASTn confirmation (columns added by opus_confirm.apply_confirmation)."""
+    out = []
+    if df is None or df.empty or "tBLASTn_Checked" not in df.columns:
+        return out
+    chk = df[df["tBLASTn_Checked"].fillna("").astype(str) != ""]
+    for _, r in chk.iterrows():
+        gene, done = r["Gene"], str(r["tBLASTn_Checked"])
+        if str(r.get("tBLASTn_Control", "")) != "ok":
+            out.append(_row("tBLASTn", f"{gene}: positive control", WARN,
+                            f"The genome that HAS {gene} did not give a clean tBLASTn hit, so the settings cannot be trusted "
+                            "here and no genome was counted as rescued. Check BLAST+ and the query protein by hand."))
+            continue
+        resc = int(r.get("tBLASTn_Rescued", 0) or 0)
+        n_searched = int(done.split("/")[0]) if "/" in done else 0
+        if resc > 0:
+            out.append(_row("tBLASTn", f"{gene}: hidden copies in 'missing' genomes", INFO,
+                            f"{resc}/{n_searched} searched 'missing' genomes carry a full-length hit: the KEGG absence is "
+                            "probably an annotation gap, not a loss. The KEGG counts are unchanged; the closed-loop prior "
+                            "counts these genomes as supported. Confirm the best hit's reading frame by hand."))
+        else:
+            out.append(_row("tBLASTn", f"{gene}: no hidden copies found", INFO,
+                            f"No full-length hit in {n_searched} searched 'missing' genomes (any frame): consistent with a "
+                            "true loss. Still not proof (draft assemblies can have gaps; a divergent copy can fall below the "
+                            "identity cut-off)."))
     return out
 
 
@@ -443,6 +473,7 @@ def run_offline(state: dict) -> pd.DataFrame:
     rows = []
     rows += verify_atlas(state.get("atlas_ncbi"), state.get("atlas_bacdive"))
     rows += verify_wake_table(state.get("wake_df"), state.get("wake_total_strains", 0))
+    rows += verify_confirmation(state.get("wake_df"))
     rows += verify_concordance(state.get("wake_df"), state.get("atlas_bacdive"), state.get("atlas_ncbi"))
     rows += verify_phage(state.get("phage_scan"))
     rows += verify_alignment(state.get("align_pairs"), state.get("align_matrix"))

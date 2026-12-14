@@ -2,6 +2,18 @@
 
 Pre-lab discovery workbench (NCBI, BacDive, KEGG, Primer3, phage screening) for the Wake-and-Lyse project.
 
+## What's new in 1.6.0
+- **tBLASTn confirmation of variable KOs** (`opus_confirm.py`; verification panel > *CONFIRM BY tBLASTn*). For each KO that
+  KEGG finds in only some genomes (or, optionally, in none), OPUS searches the raw DNA of every "missing" genome with a protein
+  from a genome that has the KO, so an unannotated gene (typical for very short ORFs such as `rmf`) is not mistaken for a loss.
+  A genome that HAS the KO is searched as a positive control; if it does not hit, nothing is counted as rescued.
+- New KO-table columns `tBLASTn_Checked` (searched/missing), `tBLASTn_Rescued`, `tBLASTn_Control`. KEGG counts are never
+  rewritten. The closed-loop prior counts rescued genomes as supported. New `tBLASTn` rows in the verification table.
+- Requires NCBI BLAST+ (`tblastn`): `packages.txt` lists `ncbi-blast+` for Streamlit Cloud. It downloads one genome per
+  missing strain (capped per KO, default 10), so it is slow and is NOT part of the 6-organism batch scan.
+- A hit means "a homolog is present", not "the gene is functional": check the reading frame, and note that KOs shared by
+  several paralogs (e.g. K01775 alr/dadX) can hit the wrong paralog (flagged in the Note column).
+
 ## What's new in 1.5.0
 - **SCAN ALL 6 PRESETS + CROSS-CHECK** (sidebar, under Quick Presets): runs the complete search AND the online
   UniProt + KEGG cross-check for P. aeruginosa, A. baumannii, E. coli, K. pneumoniae, S. aureus and M. tuberculosis,
@@ -72,5 +84,6 @@ Pre-lab discovery workbench (NCBI, BacDive, KEGG, Primer3, phage screening) for 
 `pip install -r requirements.txt && python -m unittest discover -s tests -v` (offline, no network)
 
 ## Known limits
+- tBLASTn confirmation was written against KEGG/NCBI Datasets endpoints without live access to them; try one organism before relying on it.
 - Phage lifestyle is reported as `unverified`; no BacPhlip/Pharokka/CARD/VFDB integration yet (benchmark pending).
 - KEGG KO presence is not phenotypic proof. Verify KO-to-gene-symbol mapping (e.g. `mtlD` = K00045) against KEGG.

@@ -11,9 +11,10 @@ import streamlit as st
 import bio_engine as be
 import opus_export
 import opus_verify
+import opus_confirm
 
 # Force reload of helper modules if Streamlit Cloud kept older versions in sys.modules
-if getattr(be, "OPUS_VERSION", "") != "1.5.0":
+if getattr(be, "OPUS_VERSION", "") != "1.6.0":
     be = importlib.reload(be)
 if not hasattr(opus_export, "build_batch_zip"):
     opus_export = importlib.reload(opus_export)
@@ -21,8 +22,8 @@ if not hasattr(opus_verify, "verify_concordance"):
     opus_verify = importlib.reload(opus_verify)
 
 _STALE_MODULES = []
-if getattr(be, "OPUS_VERSION", "") != "1.5.0":
-    _STALE_MODULES.append(f"bio_engine.py (loaded {getattr(be, 'OPUS_VERSION', 'unknown')}, expected 1.5.0)")
+if getattr(be, "OPUS_VERSION", "") != "1.6.0":
+    _STALE_MODULES.append(f"bio_engine.py (loaded {getattr(be, 'OPUS_VERSION', 'unknown')}, expected 1.6.0)")
 if not hasattr(opus_export, "build_batch_zip"):
     _STALE_MODULES.append("opus_export.py (missing build_batch_zip — fallback active)")
 if not hasattr(opus_verify, "verify_concordance"):
@@ -519,6 +520,7 @@ defaults = {
     "primer_df": pd.DataFrame(),
     "primer_template": "",
     "verify_online_df": None,
+    "confirm_df": None,
     "last_full_run_summary": "",
 }
 for k, v in defaults.items():
@@ -554,6 +556,7 @@ def reset_organism_outputs(new_org: str):
     st.session_state["primer_df"] = pd.DataFrame()
     st.session_state["primer_template"] = ""
     st.session_state["verify_online_df"] = None
+    st.session_state["confirm_df"] = None
 
 
 def run_complete_pipeline(raw_org: str):
@@ -582,6 +585,7 @@ def run_complete_pipeline(raw_org: str):
         st.session_state["wake_total_strains"] = tot
         st.session_state["wake_df"] = wdf
         st.session_state["wake_loci_map"] = loci_map
+        st.session_state["confirm_df"] = None
 
         # Pick best organism-specific KEGG locus for Primer3
         chosen_locus = ""
@@ -741,7 +745,7 @@ def build_gemini_dossier() -> str:
 
     if not st.session_state["wake_df"].empty:
         worg = st.session_state["wake_organism"] or st.session_state["target_organism"]
-        cols_keep = [c for c in ["Organism", "Substrate_or_Axis", "Gene", "Example_Locus", "Locus_Choice_Basis", "KO_ID", "Strains", "Conservation_%", "Alt_Route", "Alt_Route_Strains", "Biological_Role", "Status"] if c in st.session_state["wake_df"].columns]
+        cols_keep = [c for c in ["Organism", "Substrate_or_Axis", "Gene", "Example_Locus", "Locus_Choice_Basis", "KO_ID", "Strains", "Conservation_%", "Alt_Route", "Alt_Route_Strains", "Biological_Role", "Status", "tBLASTn_Checked", "tBLASTn_Rescued"] if c in st.session_state["wake_df"].columns]
         lines += [
             f"## 2. Wake-and-Lyse KEGG Ortholog (KO) Presence — {worg} (`{st.session_state['wake_total_strains']}` Complete Genomes in KEGG)",
             "> **Scope Note:** Measures universal KEGG KO presence across complete genomes in KEGG only—does NOT prove universal substrate utilization or physiological awakening in unsequenced clinical MDR isolates.",
@@ -938,6 +942,40 @@ with st.sidebar:
             st.session_state["verify_online_df"] = _on
             _vdf = current_verification()
             st.caption(opus_verify.summarize(_vdf))
+    st.markdown("##### tBLASTn CONFIRMATION OF VARIABLE KOs")
+    st.caption(
+        "Searches the raw DNA of every KEGG genome that lacks a KO, using a protein from a genome that has it, so a gene "
+        "that was never annotated (typical for very short ORFs such as rmf) is not mistaken for a deletion. "
+        "Needs BLAST+ (tblastn) on this machine; downloads one genome per strain, so it is slow."
+    )
+    _cc1, _cc2, _cc3 = st.columns([1.2, 1, 1])
+    _scope = _cc1.selectbox("KOs to check", ["variable", "all_missing"], index=0,
+                            help="'variable' = present in some genomes only. 'all_missing' also checks KOs absent from every genome.")
+    _maxg = _cc2.number_input("Max missing genomes per KO", min_value=1, max_value=60, value=10, step=1)
+    _wdf_now = st.session_state["wake_df"]
+    _targets = opus_confirm.select_targets(_wdf_now, _scope)
+    _gene_pick = _cc3.multiselect("Genes (blank = all)", list(_targets["Gene"]) if len(_targets) else [])
+    if st.button("CONFIRM BY tBLASTn", use_container_width=True, disabled=_wdf_now.empty or _targets.empty):
+        if not opus_confirm.blast_available():
+            st.error("tblastn was not found. Install NCBI BLAST+ (apt: ncbi-blast+, conda: blast) and restart OPUS.")
+        else:
+            _bar = st.progress(0.0, text="Starting...")
+            def _prog(msg, i, n):
+                _bar.progress(min(1.0, (i + 1) / max(n, 1)), text=msg)
+            with st.spinner("Downloading genomes and running tBLASTn..."):
+                _cdf = opus_confirm.confirm_variable_kos(
+                    _wdf_now, scope=_scope, max_genomes=int(_maxg), genes=_gene_pick or None, progress=_prog)
+            _bar.empty()
+            if _cdf.empty:
+                st.warning("Nothing to confirm for this selection.")
+            else:
+                st.session_state["confirm_df"] = _cdf
+                st.session_state["wake_df"] = opus_confirm.apply_confirmation(_wdf_now, _cdf)
+                _vdf = current_verification()
+                st.caption(opus_verify.summarize(_vdf))
+    if st.session_state.get("confirm_df") is not None:
+        with st.expander("tBLASTn results (per genome)"):
+            st.dataframe(st.session_state["confirm_df"], use_container_width=True, hide_index=True)
     with st.expander("Show verification checks"):
         st.dataframe(_vdf, use_container_width=True, hide_index=True)
 
@@ -1217,6 +1255,7 @@ with tab1:
             st.session_state["wake_total_strains"] = tot
             st.session_state["wake_df"] = wdf
             st.session_state["wake_loci_map"] = loci_map
+            st.session_state["confirm_df"] = None
             if tot == 0:
                 st.warning(f"No complete KEGG genomes found for '{resolved_kegg_org}'. Check spelling or try a bacterial species in KEGG.")
 

@@ -57,7 +57,16 @@ def _effective_support(r) -> float:
         alt_pct = 100.0 * int(a) / int(b) if int(b) else 0.0
     except ValueError:
         alt_pct = 0.0
-    return max(primary, alt_pct)
+    best = max(primary, alt_pct)
+    # tBLASTn found the KO in genomes KEGG calls "missing" (opus_confirm): count them as supported.
+    try:
+        resc = int(r.get("tBLASTn_Rescued", 0) or 0)
+        tot = int(str(r.get("Strains", "")).split("/")[1])
+        if resc > 0 and tot > 0:
+            best = max(best, min(100.0, primary + 100.0 * resc / tot))
+    except (ValueError, IndexError, TypeError):
+        pass
+    return best
 
 
 def _wake_priors(wake_df, isolate_id):
