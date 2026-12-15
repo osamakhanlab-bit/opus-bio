@@ -23,7 +23,8 @@ if not hasattr(opus_verify, "verify_concordance"):
 
 if not hasattr(opus_export, "build_organism_zip"):
     opus_export = importlib.reload(opus_export)
-
+if not hasattr(opus_confirm, "SPLIT_MIN_HSP_COV"):
+    opus_confirm = importlib.reload(opus_confirm)
 _STALE_MODULES = []
 if not hasattr(opus_confirm, "DIVERGENT_MIN_ID"):
     _STALE_MODULES.append("opus_confirm.py (old tBLASTn classifier: 35% identity counted as a hit; replace with 1.6.2)")
