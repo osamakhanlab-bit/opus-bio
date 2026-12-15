@@ -14,7 +14,7 @@ import opus_verify
 import opus_confirm
 
 # Force reload of helper modules if Streamlit Cloud kept older versions in sys.modules
-if getattr(be, "OPUS_VERSION", "") != "1.6.1":
+if getattr(be, "OPUS_VERSION", "") != "1.6.2":
     be = importlib.reload(be)
 if not hasattr(opus_export, "build_batch_zip"):
     opus_export = importlib.reload(opus_export)
@@ -26,11 +26,13 @@ if not hasattr(opus_export, "build_organism_zip"):
 
 _STALE_MODULES = []
 if not hasattr(opus_confirm, "DIVERGENT_MIN_ID"):
-    _STALE_MODULES.append("opus_confirm.py (old tBLASTn classifier: 35% identity counted as a hit; replace with 1.6.1)")
+    _STALE_MODULES.append("opus_confirm.py (old tBLASTn classifier: 35% identity counted as a hit; replace with 1.6.2)")
+if not hasattr(opus_confirm, "SPLIT_MIN_HSP_COV"):
+    _STALE_MODULES.append("opus_confirm.py (missing 1.6.2 SPLIT_ORF qcovhsp frameshift filter; replace with 1.6.2)")
 if not hasattr(opus_export, "build_organism_zip"):
     _STALE_MODULES.append("opus_export.py (missing build_organism_zip)")
-if getattr(be, "OPUS_VERSION", "") != "1.6.1":
-    _STALE_MODULES.append(f"bio_engine.py (loaded {getattr(be, 'OPUS_VERSION', 'unknown')}, expected 1.6.1)")
+if getattr(be, "OPUS_VERSION", "") != "1.6.2":
+    _STALE_MODULES.append(f"bio_engine.py (loaded {getattr(be, 'OPUS_VERSION', 'unknown')}, expected 1.6.2)")
 if not hasattr(opus_export, "build_batch_zip"):
     _STALE_MODULES.append("opus_export.py (missing build_batch_zip — fallback active)")
 if not hasattr(opus_verify, "verify_concordance"):
@@ -754,7 +756,7 @@ def build_gemini_dossier() -> str:
 
     if not st.session_state["wake_df"].empty:
         worg = st.session_state["wake_organism"] or st.session_state["target_organism"]
-        cols_keep = [c for c in ["Organism", "Substrate_or_Axis", "Gene", "Example_Locus", "Locus_Choice_Basis", "KO_ID", "Strains", "Conservation_%", "Alt_Route", "Alt_Route_Strains", "Biological_Role", "Status", "tBLASTn_Checked", "tBLASTn_Rescued", "tBLASTn_Divergent"] if c in st.session_state["wake_df"].columns]
+        cols_keep = [c for c in ["Organism", "Substrate_or_Axis", "Gene", "Example_Locus", "Locus_Choice_Basis", "KO_ID", "Strains", "Conservation_%", "Alt_Route", "Alt_Route_Strains", "Biological_Role", "Status", "tBLASTn_Checked", "tBLASTn_Rescued", "tBLASTn_Split_ORF", "tBLASTn_Divergent"] if c in st.session_state["wake_df"].columns]
         lines += [
             f"## 2. Wake-and-Lyse KEGG Ortholog (KO) Presence — {worg} (`{st.session_state['wake_total_strains']}` Complete Genomes in KEGG)",
             "> **Scope Note:** Measures universal KEGG KO presence across complete genomes in KEGG only—does NOT prove universal substrate utilization or physiological awakening in unsequenced clinical MDR isolates.",
@@ -765,7 +767,7 @@ def build_gemini_dossier() -> str:
     if st.session_state.get("confirm_df") is not None and not st.session_state["confirm_df"].empty:
         lines += [
             "## 2b. tBLASTn Confirmation of Variable KOs (per genome)",
-            "> HIT = near-identical (>=70%) full-length match in the raw genome DNA (probable annotation gap). DIVERGENT = 35-70% identity "
+            "> HIT = intact single-frame (>=70% ID, >=85% best-HSP coverage) match (probable annotation gap). SPLIT_ORF = >=70% ID & >=80% total cov but <85% single-HSP cov (probable frameshift/pseudogene, not rescued). DIVERGENT = 35-70% ID "
             "(probably a paralog, not counted). The `control` row is a genome that HAS the KO; if it does not hit, the run is not trustworthy. "
             "A hit shows the sequence is present, not that it is expressed or functional.",
             be.df_to_md(st.session_state["confirm_df"]),

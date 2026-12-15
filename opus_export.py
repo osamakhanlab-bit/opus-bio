@@ -39,10 +39,15 @@ def _kegg_profile(wake_df, total):
         return rows
     for _, r in wake_df.iterrows():
         n_present = int(str(r["Strains"]).split("/")[0])
+        chk = str(r.get("tBLASTn_Checked", "") or "").strip() or None
         rows.append({
             "gene": r["Gene"], "ko": r["KO_ID"], "axis": r["Substrate_or_Axis"],
             "n_present": n_present, "n_total": int(total or 0),
             "conservation_pct": float(r["Conservation_%"]),
+            "tblastn_checked": chk,
+            "tblastn_rescued": int(r.get("tBLASTn_Rescued", 0) or 0),
+            "tblastn_split_orf": int(r.get("tBLASTn_Split_ORF", 0) or 0),
+            "tblastn_divergent": int(r.get("tBLASTn_Divergent", 0) or 0),
         })
     return rows
 
@@ -131,7 +136,19 @@ def _warnings(doc: dict) -> list:
             w.append(f"{i['isolate_id']}: NCBI genome strain != BacDive strain; BacDive phenotypes may not describe this genome.")
     for k in doc["kegg_profile"]:
         if 0 < k["conservation_pct"] < 100:
-            w.append(f"{k['gene']} ({k['ko']}) present in {k['n_present']}/{k['n_total']} genomes: may be an annotation/gene-call gap, not true loss.")
+            chk = k.get("tblastn_checked")
+            resc = int(k.get("tblastn_rescued") or 0)
+            spl = int(k.get("tblastn_split_orf") or 0)
+            div = int(k.get("tblastn_divergent") or 0)
+            if not chk:
+                w.append(f"{k['gene']} ({k['ko']}) present in {k['n_present']}/{k['n_total']} genomes: may be an annotation/gene-call gap, not true loss.")
+            else:
+                if spl > 0:
+                    w.append(f"{k['gene']} ({k['ko']}): tBLASTn found {spl} split/truncated ORF hit(s) (best HSP <85% query coverage) — probable frameshift/indel or pseudogene; not counted as intact rescue.")
+                if div > 0:
+                    w.append(f"{k['gene']} ({k['ko']}): tBLASTn found {div} divergent homolog(s) (35-70% identity, probable paralog); not counted as rescued.")
+                if k["n_present"] + resc < k["n_total"] and spl == 0 and div == 0:
+                    w.append(f"{k['gene']} ({k['ko']}) remains absent in {k['n_total'] - k['n_present'] - resc}/{k['n_total']} genomes even after tBLASTn ({chk}): consistent with true lineage-level loss.")
     if doc["kegg_profile"]:
         n = doc["kegg_profile"][0]["n_total"]
         w.append(f"KEGG profile is species-level over {n} genomes; presence of a catabolic KO is not proof the substrate wakes dormant cells.")
@@ -225,7 +242,7 @@ def cross_organism_long(results: list) -> pd.DataFrame:
                 "Strains": x["Strains"], "Conservation_%": x["Conservation_%"],
                 "Route_Call": x.get("Route_Call", ""), "Alt_Route_Strains": x.get("Alt_Route_Strains", ""),
                 "tBLASTn_Checked": x.get("tBLASTn_Checked", ""), "tBLASTn_Rescued": x.get("tBLASTn_Rescued", 0),
-                "tBLASTn_Divergent": x.get("tBLASTn_Divergent", 0),
+                "tBLASTn_Split_ORF": x.get("tBLASTn_Split_ORF", 0), "tBLASTn_Divergent": x.get("tBLASTn_Divergent", 0),
             })
     return pd.DataFrame(rows)
 
@@ -248,8 +265,16 @@ def cross_organism_matrix(results: list) -> pd.DataFrame:
             resc = int(x.get("tBLASTn_Rescued", 0) or 0)
         except (ValueError, TypeError):
             resc = 0
-        if resc > 0:
+        try:
+            spl = int(x.get("tBLASTn_Split_ORF", 0) or 0)
+        except (ValueError, TypeError):
+            spl = 0
+        if resc > 0 and spl > 0:
+            txt += f" (tBLASTn +{resc}, {spl} split)"
+        elif resc > 0:
             txt += f" (tBLASTn +{resc})"
+        elif spl > 0:
+            txt += f" (tBLASTn {spl} split)"
         return txt
 
     long = long.drop_duplicates(subset=["Organism", "Substrate_or_Axis", "Gene"], keep="first").copy()

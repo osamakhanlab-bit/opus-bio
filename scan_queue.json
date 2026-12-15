@@ -1,0 +1,86 @@
+{
+  "refresh_days": 90,
+  "email": "osamakhan.lab@gmail.com",
+  "items": [
+    {
+      "organism": "Pseudomonas aeruginosa",
+      "domain": "bacteria",
+      "reason": "Core ESKAPE + MPhil primary target"
+    },
+    {
+      "organism": "Acinetobacter baumannii",
+      "domain": "bacteria",
+      "reason": "Core ESKAPE \u2014 3x dctA/dadA paralog baseline"
+    },
+    {
+      "organism": "Escherichia coli",
+      "domain": "bacteria",
+      "reason": "Core Enterobacterales \u2014 PTS mannitol + rmf baseline"
+    },
+    {
+      "organism": "Klebsiella pneumoniae",
+      "domain": "bacteria",
+      "reason": "Core ESKAPE \u2014 high-priority MDR Gram-negative"
+    },
+    {
+      "organism": "Staphylococcus aureus",
+      "domain": "bacteria",
+      "reason": "Core ESKAPE Gram-positive \u2014 pdhA/pdhB & PTS swap"
+    },
+    {
+      "organism": "Mycobacterium tuberculosis",
+      "domain": "bacteria",
+      "reason": "Slow-growing persistence model \u2014 split-ORF audit"
+    },
+    {
+      "organism": "Enterococcus faecium",
+      "domain": "bacteria",
+      "reason": "ESKAPE completion (Gram-positive)"
+    },
+    {
+      "organism": "Enterobacter cloacae",
+      "domain": "bacteria",
+      "reason": "ESKAPE completion (Enterobacterales)"
+    },
+    {
+      "organism": "Pseudomonas putida",
+      "domain": "bacteria",
+      "reason": "Sister comparator for P. aeruginosa"
+    },
+    {
+      "organism": "Acinetobacter calcoaceticus",
+      "domain": "bacteria",
+      "reason": "Sister comparator for A. baumannii"
+    },
+    {
+      "organism": "Mycobacterium smegmatis",
+      "domain": "bacteria",
+      "reason": "Fast-growing sister comparator for M. tuberculosis"
+    },
+    {
+      "organism": "Salmonella enterica",
+      "domain": "bacteria",
+      "reason": "Enterobacterales comparator for E. coli / K. pneumoniae"
+    },
+    {
+      "organism": "Bacillus subtilis",
+      "domain": "bacteria",
+      "reason": "Gram-positive dormancy / sporulation comparator"
+    },
+    {
+      "organism": "Pseudomonas phage phiKZ",
+      "domain": "virus",
+      "reason": "Jumbo lytic phage reference architecture"
+    },
+    {
+      "organism": "Dengue virus",
+      "domain": "virus",
+      "reason": "RNA viral genome comparative baseline"
+    },
+    {
+      "organism": "Influenza A virus",
+      "domain": "virus",
+      "reason": "Segmented RNA viral baseline"
+    }
+  ]
+}

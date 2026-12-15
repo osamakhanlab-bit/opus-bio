@@ -5,8 +5,12 @@ confirmation"). This module searches the RAW genome DNA of every KEGG genome tha
 taken from a genome that has it, so a gene that no annotation pipeline called can still be found. It matters
 most for very short ORFs such as rmf (~55-70 aa).
 
+OPUS 1.6.2 adds single-HSP coverage (`qcovhsp`) alongside total subject coverage (`qcovs`) so high-identity
+hits split across reading frames or truncated by frameshift/indel mutations (e.g., M. tuberculosis mtg/mti)
+are flagged as SPLIT_ORF instead of being counted as intact rescues.
+
 Flow:  KEGG genome code -> RefSeq/GenBank assembly accession (KEGG genome entry) -> genome FASTA (NCBI Datasets
-REST) -> local `tblastn` (BLAST+ must be installed) -> HIT / WEAK_HIT / NO_HIT per genome.
+REST) -> local `tblastn` (BLAST+ must be installed) -> HIT / SPLIT_ORF / DIVERGENT / WEAK_HIT / NO_HIT.
 A genome that HAS the KO is searched too, as a positive control: if the control does not hit, the settings are
 unreliable and nothing is counted as rescued.
 
@@ -25,15 +29,17 @@ import pandas as pd
 
 import bio_engine as be
 
-HIT_MIN_COV = 80.0      # % of the query covered by the best alignment
-HIT_MIN_ID = 70.0       # % identity for HIT. Query and subject are the SAME species, so a true ortholog is normally
-                        # >90% identical; 35-70% is almost always a different paralog (e.g. another ABC-transporter ATPase).
+HIT_MIN_COV = 80.0       # % of the query covered across subject HSPs (`qcovs`)
+SPLIT_MIN_HSP_COV = 85.0 # % of the query covered by the SINGLE best HSP (`qcovhsp`); <85% with high qcovs & pident = SPLIT_ORF
+HIT_MIN_ID = 70.0        # % identity for HIT. Same-species orthologs are normally >90% identical; 35-70% is usually a paralog.
 DIVERGENT_MIN_ID = 35.0  # 35-70% identity with good coverage: DIVERGENT (reported, never counted as rescued)
-BLAST_OUTFMT = "6 sseqid sstart send pident qcovs evalue bitscore"
+BLAST_OUTFMT = "6 sseqid sstart send pident qcovs qcovhsp evalue bitscore"
 DATASETS_URL = "https://api.ncbi.nlm.nih.gov/datasets/v2/genome/accession/{acc}/download"
 
-CONFIRM_COLUMNS = ["Gene", "KO_ID", "Kegg_Org", "Assembly", "Role", "Call", "Identity_%", "Query_Cov_%",
-                   "Evalue", "Best_Hit", "Note"]
+CONFIRM_COLUMNS = [
+    "Gene", "KO_ID", "Kegg_Org", "Assembly", "Role", "Call",
+    "Identity_%", "Query_Cov_%", "Best_HSP_Cov_%", "Evalue", "Best_Hit", "Note",
+]
 
 
 def blast_available() -> bool:
@@ -44,32 +50,47 @@ def blast_available() -> bool:
 # Pure helpers
 # ------------------------------------------------------------------------------------------------
 def parse_blast(text: str) -> list:
-    """Parse `-outfmt 6` lines produced with BLAST_OUTFMT."""
+    """Parse `-outfmt 6` lines produced with BLAST_OUTFMT (supports both 8-col with qcovhsp and legacy 7-col)."""
     hits = []
     for line in (text or "").strip().splitlines():
         c = line.split("\t")
         if len(c) < 7:
             continue
         try:
-            hits.append({"sseqid": c[0], "sstart": int(c[1]), "send": int(c[2]), "pident": float(c[3]),
-                         "qcov": float(c[4]), "evalue": float(c[5]), "bitscore": float(c[6])})
+            if len(c) >= 8:
+                hits.append({
+                    "sseqid": c[0], "sstart": int(c[1]), "send": int(c[2]),
+                    "pident": float(c[3]), "qcov": float(c[4]), "qcovhsp": float(c[5]),
+                    "evalue": float(c[6]), "bitscore": float(c[7]),
+                })
+            else:
+                qcov = float(c[4])
+                hits.append({
+                    "sseqid": c[0], "sstart": int(c[1]), "send": int(c[2]),
+                    "pident": float(c[3]), "qcov": qcov, "qcovhsp": qcov,
+                    "evalue": float(c[5]), "bitscore": float(c[6]),
+                })
         except ValueError:
             continue
     return hits
 
 
 def classify_hits(hits: list, min_cov: float = HIT_MIN_COV, min_id: float = HIT_MIN_ID,
-                  divergent_id: float = DIVERGENT_MIN_ID) -> tuple:
+                  divergent_id: float = DIVERGENT_MIN_ID, min_hsp_cov: float = SPLIT_MIN_HSP_COV) -> tuple:
     """-> (call, best_hit_dict_or_None).
-    HIT        coverage >= min_cov and identity >= min_id  (same-species ortholog: counted as rescued)
-    DIVERGENT  coverage >= min_cov and divergent_id <= identity < min_id  (probably a paralog; NOT counted)
-    WEAK_HIT   anything else with a hit (partial / pseudogene / very divergent; look by hand)
+    HIT        qcov >= min_cov, pident >= min_id, and single-HSP coverage qcovhsp >= min_hsp_cov (intact ortholog -> rescued)
+    SPLIT_ORF  qcov >= min_cov, pident >= min_id, but qcovhsp < min_hsp_cov (frameshift / indel / pseudogene; NOT rescued)
+    DIVERGENT  qcov >= min_cov and divergent_id <= pident < min_id (probably a paralog; NOT rescued)
+    WEAK_HIT   anything else with a hit (partial / very divergent; look by hand)
     NO_HIT     nothing returned"""
     if not hits:
         return "NO_HIT", None
     best = max(hits, key=lambda h: h["bitscore"])
+    hsp_cov = float(best.get("qcovhsp", best["qcov"]))
     if best["qcov"] >= min_cov and best["pident"] >= min_id:
-        return "HIT", best
+        if hsp_cov >= min_hsp_cov:
+            return "HIT", best
+        return "SPLIT_ORF", best
     if best["qcov"] >= min_cov and best["pident"] >= divergent_id:
         return "DIVERGENT", best
     return "WEAK_HIT", best
@@ -167,16 +188,20 @@ def select_targets(wake_df: pd.DataFrame, scope: str = "variable") -> pd.DataFra
 def confirm_variable_kos(wake_df: pd.DataFrame, *, scope: str = "variable", max_genomes: int = 10,
                          genes: Optional[list] = None, getter: Optional[Callable] = None,
                          fetch_genome: Optional[Callable] = None, blast: Optional[Callable] = None,
-                         progress: Optional[Callable] = None) -> pd.DataFrame:
+                         progress: Optional[Callable] = None,
+                         query_protein_override: Optional[dict] = None) -> pd.DataFrame:
     """Run the tBLASTn check. Returns one row per (gene, genome) in CONFIRM_COLUMNS. Never raises for a single
     genome: failures become Call=ERROR / NO_ASSEMBLY with the reason in Note.
 
     max_genomes caps the number of 'missing' genomes searched PER GENE (each is a ~2-6 Mb download); the control
-    genome is always searched. Rows beyond the cap are not searched, and the cap is reported in Note."""
+    genome is always searched. Rows beyond the cap are not searched, and the cap is reported in Note.
+    query_protein_override: optional {gene: (header, seq, control_org_or_None)} for cross-species tBLASTn
+    on 0%-conservation KOs (used by opus_agent.py)."""
     getter = getter or be.safe_get
     blast = blast or run_tblastn
     tmp = tempfile.mkdtemp(prefix="opus_tblastn_")
     fetch_genome = fetch_genome or (lambda acc: fetch_assembly_fasta(acc, tmp))
+    overrides = query_protein_override or {}
     rows = []
     targets = select_targets(wake_df, scope)
     if genes:
@@ -185,13 +210,22 @@ def confirm_variable_kos(wake_df: pd.DataFrame, *, scope: str = "variable", max_
         for _, r in targets.iterrows():
             gene, ko, locus = r["Gene"], r["KO_ID"], str(r.get("Example_Locus", ""))
             missing = [x.strip() for x in str(r.get("Missing_Strains", "")).split(",") if x.strip()]
-            if ":" not in locus:
+            cross_note = ""
+            if ":" in locus:
+                try:
+                    header, seq = fetch_query_protein(locus, getter)
+                except Exception as e:
+                    rows.append(_row(gene, ko, locus.split(":")[0], "", "query", "ERROR", note=f"query protein: {e}"))
+                    continue
+                control_org = locus.split(":")[0]
+            elif gene in overrides:
+                ov = overrides[gene]
+                header, seq = ov[0], ov[1]
+                control_org = ov[2] if len(ov) > 2 else None
+                cross_note = f"cross-species query ({header})"
+            else:
                 continue
-            try:
-                header, seq = fetch_query_protein(locus, getter)
-            except Exception as e:
-                rows.append(_row(gene, ko, locus.split(":")[0], "", "query", "ERROR", note=f"query protein: {e}"))
-                continue
+
             qfa = os.path.join(tmp, f"query_{gene}.faa")
             with open(qfa, "w") as fh:
                 fh.write(f">{header}\n{seq}\n")
@@ -199,7 +233,7 @@ def confirm_variable_kos(wake_df: pd.DataFrame, *, scope: str = "variable", max_
             if int(r.get("N_Loci_Example_Org", 1) or 1) > 1:
                 paralog_note = (f"{r.get('N_Loci_Example_Org')} loci share this KO in the query genome: a hit may be "
                                 "a different paralog (e.g. alr vs dadX), so treat HIT as 'some homolog present'.")
-            jobs = [(locus.split(":")[0], "control")] + [(m, "missing") for m in missing[:max_genomes]]
+            jobs = ([(control_org, "control")] if control_org else []) + [(m, "missing") for m in missing[:max_genomes]]
             skipped = max(0, len(missing) - max_genomes)
             for i, (org, role) in enumerate(jobs):
                 if progress:
@@ -214,8 +248,14 @@ def confirm_variable_kos(wake_df: pd.DataFrame, *, scope: str = "variable", max_
                 except Exception as e:
                     rows.append(_row(gene, ko, org, acc, role, "ERROR", note=str(e)[:200]))
                     continue
-                note = paralog_note if role == "missing" else ""
-                rows.append(_row(gene, ko, org, acc, role, call, best, note))
+                note_parts = []
+                if role == "missing" and paralog_note:
+                    note_parts.append(paralog_note)
+                if cross_note:
+                    note_parts.append(cross_note)
+                if call == "SPLIT_ORF" and role == "missing":
+                    note_parts.append("best single HSP covers <85% of query despite >=80% total coverage: probable frameshift, indel, or pseudogene")
+                rows.append(_row(gene, ko, org, acc, role, call, best, "; ".join(note_parts)))
             if skipped:
                 rows.append(_row(gene, ko, "", "", "missing", "NOT_SEARCHED",
                                  note=f"{skipped} further missing genome(s) not searched (max_genomes={max_genomes})"))
@@ -225,16 +265,20 @@ def confirm_variable_kos(wake_df: pd.DataFrame, *, scope: str = "variable", max_
 
 
 def _row(gene, ko, org, acc, role, call, best=None, note=""):
-    return {"Gene": gene, "KO_ID": ko, "Kegg_Org": org, "Assembly": acc, "Role": role, "Call": call,
-            "Identity_%": round(best["pident"], 1) if best else None,
-            "Query_Cov_%": round(best["qcov"], 1) if best else None,
-            "Evalue": f"{best['evalue']:.1e}" if best else "",
-            "Best_Hit": f"{best['sseqid']}:{best['sstart']}-{best['send']}" if best else "",
-            "Note": note}
+    hsp_cov = best.get("qcovhsp", best["qcov"]) if best else None
+    return {
+        "Gene": gene, "KO_ID": ko, "Kegg_Org": org, "Assembly": acc, "Role": role, "Call": call,
+        "Identity_%": round(best["pident"], 1) if best else None,
+        "Query_Cov_%": round(best["qcov"], 1) if best else None,
+        "Best_HSP_Cov_%": round(float(hsp_cov), 1) if hsp_cov is not None else None,
+        "Evalue": f"{best['evalue']:.1e}" if best else "",
+        "Best_Hit": f"{best['sseqid']}:{best['sstart']}-{best['send']}" if best else "",
+        "Note": note,
+    }
 
 
 def summarize_gene(confirm_df: pd.DataFrame, gene: str) -> dict:
-    """Counts for one gene. rescued only counts when the positive control itself gave a HIT."""
+    """Counts for one gene. rescued only counts intact HITs when the positive control itself gave a HIT."""
     d = confirm_df[confirm_df["Gene"] == gene] if confirm_df is not None and not confirm_df.empty else pd.DataFrame()
     if d.empty:
         return {}
@@ -242,18 +286,25 @@ def summarize_gene(confirm_df: pd.DataFrame, gene: str) -> dict:
     ctl_ok = bool(len(ctl)) and (ctl["Call"] == "HIT").all()
     miss = d[(d["Role"] == "missing") & (~d["Call"].isin(["NOT_SEARCHED"]))]
     searched = miss[~miss["Call"].isin(["ERROR", "NO_ASSEMBLY"])]
-    return {"control_ok": ctl_ok, "searched": len(searched), "unsearched_errors": len(miss) - len(searched),
-            "hit": int((searched["Call"] == "HIT").sum()), "divergent": int((searched["Call"] == "DIVERGENT").sum()),
-            "weak": int((searched["Call"] == "WEAK_HIT").sum()),
-            "none": int((searched["Call"] == "NO_HIT").sum())}
+    return {
+        "control_ok": ctl_ok,
+        "searched": len(searched),
+        "unsearched_errors": len(miss) - len(searched),
+        "hit": int((searched["Call"] == "HIT").sum()),
+        "split_orf": int((searched["Call"] == "SPLIT_ORF").sum()),
+        "divergent": int((searched["Call"] == "DIVERGENT").sum()),
+        "weak": int((searched["Call"] == "WEAK_HIT").sum()),
+        "none": int((searched["Call"] == "NO_HIT").sum()),
+    }
 
 
 def apply_confirmation(wake_df: pd.DataFrame, confirm_df: pd.DataFrame) -> pd.DataFrame:
     """Return a copy of the KO table with tBLASTn columns. Status text and counts are NOT rewritten (the KEGG
-    numbers stay as KEGG reported them); the rescued count is added alongside and used by the closed-loop priors."""
+    numbers stay as KEGG reported them); only intact HITs are counted as rescued for closed-loop priors."""
     out = wake_df.copy()
     out["tBLASTn_Checked"] = ""
     out["tBLASTn_Rescued"] = 0
+    out["tBLASTn_Split_ORF"] = 0
     out["tBLASTn_Divergent"] = 0
     out["tBLASTn_Control"] = ""
     for i, r in out.iterrows():
@@ -262,8 +313,9 @@ def apply_confirmation(wake_df: pd.DataFrame, confirm_df: pd.DataFrame) -> pd.Da
             continue
         out.at[i, "tBLASTn_Checked"] = f"{s['searched']}/{int(r.get('N_Missing', 0) or 0)}"
         out.at[i, "tBLASTn_Control"] = "ok" if s["control_ok"] else "FAILED"
-        # Only trust a rescue when the positive control worked.
+        # Only trust intact HIT rescues when the positive control worked.
         out.at[i, "tBLASTn_Rescued"] = s["hit"] if s["control_ok"] else 0
+        out.at[i, "tBLASTn_Split_ORF"] = s["split_orf"] if s["control_ok"] else 0
         out.at[i, "tBLASTn_Divergent"] = s["divergent"]
         if "Evidence_Type" in out.columns and "tBLASTn" not in str(r.get("Evidence_Type", "")):
             out.at[i, "Evidence_Type"] = str(r.get("Evidence_Type", "")) + "; tBLASTn-checked on missing genomes"

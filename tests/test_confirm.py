@@ -159,5 +159,51 @@ class TestIntegration(unittest.TestCase):
         self.assertFalse(any(r["Check"] == "Variable KOs need orthogonal confirmation" for r in rows))
 
 
+
+
+class TestSplitOrf162(unittest.TestCase):
+    """OPUS 1.6.2: high-identity hits whose best single HSP covers <85% of query are SPLIT_ORF, not rescued HITs."""
+
+    def test_parse_8col_and_classify_split_orf(self):
+        # Mimics M. tuberculosis mtg dctA: 100% ID, 100% qcovs across split HSPs, but best HSP covers only 73.7%
+        line = "CP003233.1\t2734691\t2735776\t100.0\t100.0\t73.7\t0.0\t650.0\n"
+        hits = oc.parse_blast(line)
+        self.assertEqual(len(hits), 1)
+        self.assertAlmostEqual(hits[0]["qcovhsp"], 73.7)
+        call, best = oc.classify_hits(hits)
+        self.assertEqual(call, "SPLIT_ORF")
+        self.assertEqual(best["sseqid"], "CP003233.1")
+
+    def test_split_orf_not_counted_as_rescued_but_tracked(self):
+        ctl = [{"sseqid": "c", "sstart": 1, "send": 1473, "pident": 100.0, "qcov": 100.0, "qcovhsp": 100.0, "evalue": 0.0, "bitscore": 900.0}]
+        spl = [{"sseqid": "c", "sstart": 1, "send": 1086, "pident": 100.0, "qcov": 100.0, "qcovhsp": 73.7, "evalue": 0.0, "bitscore": 650.0}]
+        df = oc.confirm_variable_kos(wake(), getter=fake_getter, fetch_genome=lambda a: f"/fake/{a}.fna",
+                                     blast=lambda q, s: ctl if "000000311" in s else spl)
+        self.assertIn("Best_HSP_Cov_%", df.columns)
+        out = oc.apply_confirmation(wake(), df)
+        r = out[out["Gene"] == "rmf"].iloc[0]
+        self.assertEqual(r["tBLASTn_Rescued"], 0)
+        self.assertEqual(r["tBLASTn_Split_ORF"], 2)
+        vrows = opus_verify.verify_confirmation(out)
+        self.assertEqual(vrows[0]["Status"], opus_verify.WARN)
+        self.assertIn("SPLIT_ORF", vrows[0]["Detail"])
+
+    def test_cross_species_override_runs_on_zero_pct_ko(self):
+        w = pd.DataFrame([{
+            "Substrate_or_Axis": "Ribosome Dormancy", "Gene": "rmf", "KO_ID": "K03812",
+            "Example_Locus": "Not found", "Strains": "0/2", "Conservation_%": 0.0,
+            "N_Missing": 2, "Missing_Strains": "aba, abb", "N_Loci_Example_Org": 0,
+            "Status": "KO not found", "Evidence_Type": "KEGG KO presence",
+        }])
+        hit = [{"sseqid": "c", "sstart": 1, "send": 210, "pident": 82.0, "qcov": 100.0, "qcovhsp": 100.0, "evalue": 1e-30, "bitscore": 110.0}]
+        df = oc.confirm_variable_kos(
+            w, scope="all_missing", getter=fake_getter, fetch_genome=lambda a: f"/fake/{a}.fna",
+            blast=lambda q, s: hit,
+            query_protein_override={"rmf": ("pae:PA3049 (P. aeruginosa)", "MKRQKRDRLERAHQRGYQ", "pae")},
+        )
+        self.assertEqual(len(df), 3)  # 1 donor control + 2 missing
+        self.assertIn("cross-species query", df[df["Role"] == "missing"].iloc[0]["Note"])
+
+
 if __name__ == "__main__":
     unittest.main()

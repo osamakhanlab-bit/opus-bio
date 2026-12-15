@@ -53,6 +53,10 @@ class KOProfile(BaseModel):
     n_present: int = Field(ge=0)
     n_total: int = Field(ge=0)
     conservation_pct: float = Field(ge=0, le=100)
+    tblastn_checked: Optional[str] = None
+    tblastn_rescued: int = Field(0, ge=0)
+    tblastn_split_orf: int = Field(0, ge=0)
+    tblastn_divergent: int = Field(0, ge=0)
 
 
 class Phage(BaseModel):

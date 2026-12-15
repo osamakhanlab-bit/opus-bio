@@ -217,20 +217,24 @@ def verify_confirmation(df: pd.DataFrame) -> list:
                             "here and no genome was counted as rescued. Check BLAST+ and the query protein by hand."))
             continue
         resc = int(r.get("tBLASTn_Rescued", 0) or 0)
+        spl = int(r.get("tBLASTn_Split_ORF", 0) or 0)
         div = int(r.get("tBLASTn_Divergent", 0) or 0)
         n_searched = int(done.split("/")[0]) if "/" in done else 0
+        spl_txt = (f" {spl} genome(s) gave a high-identity SPLIT_ORF hit (best single HSP <85% query coverage): "
+                   "probable frameshift, sequencing indel, or pseudogene — NOT counted as an intact rescue." if spl else "")
         div_txt = (f" {div} further genome(s) gave only a divergent homolog (35-70% identity): that is probably a different "
                    "paralog, not this gene, and is NOT counted." if div else "")
         if resc > 0:
             out.append(_row("tBLASTn", f"{gene}: hidden copies in 'missing' genomes", INFO,
-                            f"{resc}/{n_searched} searched 'missing' genomes carry a near-identical full-length hit: the KEGG "
+                            f"{resc}/{n_searched} searched 'missing' genomes carry an intact single-frame near-identical hit: the KEGG "
                             "absence is probably an annotation gap, not a loss. The KEGG counts are unchanged; the closed-loop "
-                            "prior counts these genomes as supported. Confirm the best hit's reading frame and neighbourhood by hand."
-                            + div_txt))
+                            "prior counts these intact hits as supported. Confirm the reading frame and neighbourhood by hand."
+                            + spl_txt + div_txt))
         else:
-            out.append(_row("tBLASTn", f"{gene}: no hidden copies found", INFO,
-                            f"No near-identical full-length hit in {n_searched} searched 'missing' genomes: consistent with a "
-                            "true loss. Still not proof (draft assemblies can have gaps)." + div_txt))
+            out.append(_row("tBLASTn", f"{gene}: no hidden copies found" + (" (split-ORF flagged)" if spl else ""), WARN if spl else INFO,
+                            f"No intact single-frame hit in {n_searched} searched 'missing' genomes"
+                            + (": see split-ORF flag(s)." if spl else ": consistent with a true loss. Still not proof (draft assemblies can have gaps).")
+                            + spl_txt + div_txt))
     return out
 
 

@@ -1,6 +1,28 @@
-# OPUS 1.5.0 — Organism Profiling & Unified Sequence System
+# OPUS 1.6.2 — Organism Profiling & Unified Sequence System
 
 Pre-lab discovery workbench (NCBI, BacDive, KEGG, Primer3, phage screening) for the Wake-and-Lyse project.
+
+## What's new in 1.6.2
+- **Split-ORF / frameshift filter in `opus_confirm.py` (`SPLIT_ORF`):** `tblastn` now exports single-HSP coverage (`qcovhsp`) alongside total subject coverage (`qcovs`). High-identity hits (`>=70%` ID, `>=80%` `qcovs`) whose best single HSP covers `<85%` of the query (e.g. frameshifted or indel-broken ORFs in *M. tuberculosis*) are classified as `SPLIT_ORF` rather than counted as intact rescues.
+- **tBLASTn-aware closed-loop JSON (`opus_schema.py`, `opus_export.py`):** `kegg_profile` now records `tblastn_checked`, `tblastn_rescued`, `tblastn_split_orf`, and `tblastn_divergent`, and `_warnings()` suppresses stale "may be an annotation gap" warnings once tBLASTn resolves them while flagging split-ORF hits explicitly.
+- **AT-rich low-GC Primer3 fallback (`bio_engine.py`):** Templates with GC `<42%` (such as *S. aureus* ~33% GC) automatically fall back to `PRIMER_MIN_GC=25%` / `opt_tm=58 C` when strict 40% GC / 62 C constraints yield zero pairs.
+- **Headless Autonomous Discovery Agent (Phase 1):** `opus_agent.py`, `opus_memory.py`, `opus_miner.py`, `scan_queue.json`, and `.github/workflows/opus_agent.yml` run polite scheduled bacterial, phage, and viral scans outside Streamlit, persist results in `data/opus_memory.db`, cache `.fna` genomes on disk, mine cross-organism anomalies, check OpenAlex literature volume, and compile `data/DISCOVERY_DIGEST.md`.
+
+### Running the Autonomous Discovery Agent
+```bash
+# Scan up to 4 due organisms, cache genomes on disk, re-analyze entire DB, and compile DISCOVERY_DIGEST.md
+python opus_agent.py run --max-orgs 4 --check-literature
+
+# Zero-API-cost re-analysis of all organisms already stored in data/opus_memory.db
+python opus_agent.py reanalyze --check-literature
+
+# Queue a new bacterial or viral target
+python opus_agent.py queue --add "Burkholderia cepacia" --domain bacteria
+python opus_agent.py queue --add "SARS-CoV-2" --domain virus
+
+# Inspect coverage and top ranked research leads
+python opus_agent.py status
+```
 
 ## What's new in 1.6.1
 - Version bump so a half-updated install is detected: the sidebar warns if `opus_confirm.py` is the old file, and the cache keys refresh.
@@ -18,7 +40,7 @@ Pre-lab discovery workbench (NCBI, BacDive, KEGG, Primer3, phage screening) for 
   have no query protein, so they cannot be searched.
 - **One-tap export:** *DOWNLOAD DOSSIER + tBLASTn (.ZIP)* = dossier, KO table, per-genome tBLASTn results and sequences.
 - Requires NCBI BLAST+ (`tblastn`): `packages.txt` lists `ncbi-blast+` for Streamlit Cloud. It downloads one genome per
-  missing strain (capped per KO, default 10), so it is slow and is NOT part of the 6-organism batch scan.
+  missing strain (capped per KO, default 10), so it is slow (configurable via the sidebar checkbox in the 6-organism batch scan).
 - A hit means "a homolog is present", not "the gene is functional": check the reading frame, and note that KOs shared by
   several paralogs (e.g. K01775 alr/dadX) can hit the wrong paralog (flagged in the Note column).
 

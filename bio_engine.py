@@ -9,7 +9,7 @@ import requests
 from Bio import Align, Entrez, SeqIO
 from Bio.SeqUtils.ProtParam import ProteinAnalysis
 
-OPUS_VERSION = "1.6.1"
+OPUS_VERSION = "1.6.2"
 REQUEST_DELAY = 0.35
 
 HEADERS = {
@@ -1379,54 +1379,66 @@ def design_pcr_primers(
         return pd.DataFrame(), f"DNA template is too short ({len(clean)} bp). Provide at least {min_prod} bp."
 
     seq_args = {"SEQUENCE_ID": seq_id, "SEQUENCE_TEMPLATE": clean}
-    global_args = {
-        "PRIMER_OPT_SIZE": 20,
-        "PRIMER_MIN_SIZE": 18,
-        "PRIMER_MAX_SIZE": 25,
-        "PRIMER_OPT_TM": float(opt_tm),
-        "PRIMER_MIN_TM": float(opt_tm) - 3.0,
-        "PRIMER_MAX_TM": float(opt_tm) + 3.0,
-        "PRIMER_MIN_GC": 40.0,
-        "PRIMER_MAX_GC": 70.0,
-        "PRIMER_PRODUCT_SIZE_RANGE": [[int(min_prod), int(max_prod)]],
-        "PRIMER_NUM_RETURN": max(int(num_return) * 8, 20),  # over-generate, then drop pairs that fail the quality screen
-        "PRIMER_MAX_END_GC": PRIMER_MAX_END_GC,
-    }
-
     design_fn = (
         getattr(primer3, "design_primers", None)
         or getattr(primer3.bindings, "design_primers", None)
         or primer3.bindings.designPrimers
     )
-    res = design_fn(seq_args, global_args)
-    n_found = res.get("PRIMER_PAIR_NUM_RETURNED", 0)
-    if n_found == 0:
-        return pd.DataFrame(), "No valid primer pairs found under current Tm/amplicon constraints. Try widening Max Amplicon or lowering Optimal Tm."
+    tpl_gc = calc_gc_percent(clean)
+    attempts = [(float(opt_tm), 40.0, 25, False)]
+    # AT-rich organisms (e.g. S. aureus ~33% GC) often yield 0 pairs at min_gc=40%, opt_tm=62 C.
+    if tpl_gc < 42.0:
+        attempts.append((min(float(opt_tm), 58.0), 25.0, 28, True))
 
-    rows, rejected = [], 0
-    for i in range(n_found):
-        f_seq, r_seq = res[f"PRIMER_LEFT_{i}_SEQUENCE"], res[f"PRIMER_RIGHT_{i}_SEQUENCE"]
-        tm_f, tm_r = round(res[f"PRIMER_LEFT_{i}_TM"], 1), round(res[f"PRIMER_RIGHT_{i}_TM"], 1)
-        if primer_pair_issues(f_seq, r_seq, tm_f, tm_r):
-            rejected += 1
-            continue
-        rows.append({
-            "Target": seq_id,
-            "Pair": len(rows) + 1,
-            "Forward_5to3": f_seq,
-            "Reverse_5to3": r_seq,
-            "Fwd_Tm_C": tm_f,
-            "Rev_Tm_C": tm_r,
-            "Fwd_GC_%": round(res[f"PRIMER_LEFT_{i}_GC_PERCENT"], 1),
-            "Rev_GC_%": round(res[f"PRIMER_RIGHT_{i}_GC_PERCENT"], 1),
-            "Amplicon_bp": res[f"PRIMER_PAIR_{i}_PRODUCT_SIZE"],
-            "Specificity_Status": "Single-template only — verify on NCBI Primer-BLAST",
-        })
-        if len(rows) >= int(num_return):
-            break
-    if not rows:
-        return pd.DataFrame(), (f"Primer3 returned {n_found} candidate pair(s) but all failed the clamp/hairpin/dimer screen. "
-                                "Widen the amplicon range or change the optimal Tm.")
-    out_df = pd.DataFrame(rows)
-    out_df.attrs["rejected_by_screen"] = rejected
-    return out_df, None
+    last_n_found = 0
+    for tm_try, min_gc_try, max_sz_try, is_fallback in attempts:
+        global_args = {
+            "PRIMER_OPT_SIZE": 20 if not is_fallback else 22,
+            "PRIMER_MIN_SIZE": 18,
+            "PRIMER_MAX_SIZE": max_sz_try,
+            "PRIMER_OPT_TM": tm_try,
+            "PRIMER_MIN_TM": tm_try - 3.0,
+            "PRIMER_MAX_TM": tm_try + 3.0,
+            "PRIMER_MIN_GC": min_gc_try,
+            "PRIMER_MAX_GC": 70.0,
+            "PRIMER_PRODUCT_SIZE_RANGE": [[int(min_prod), int(max_prod)]],
+            "PRIMER_NUM_RETURN": max(int(num_return) * 8, 20),  # over-generate, then drop pairs that fail the quality screen
+            "PRIMER_MAX_END_GC": PRIMER_MAX_END_GC,
+        }
+        res = design_fn(seq_args, global_args)
+        n_found = res.get("PRIMER_PAIR_NUM_RETURNED", 0)
+        last_n_found = n_found
+        rows, rejected = [], 0
+        for i in range(n_found):
+            f_seq, r_seq = res[f"PRIMER_LEFT_{i}_SEQUENCE"], res[f"PRIMER_RIGHT_{i}_SEQUENCE"]
+            tm_f, tm_r = round(res[f"PRIMER_LEFT_{i}_TM"], 1), round(res[f"PRIMER_RIGHT_{i}_TM"], 1)
+            if primer_pair_issues(f_seq, r_seq, tm_f, tm_r):
+                rejected += 1
+                continue
+            spec = "Single-template only — verify on NCBI Primer-BLAST"
+            if is_fallback:
+                spec += " (AT-rich low-GC fallback)"
+            rows.append({
+                "Target": seq_id,
+                "Pair": len(rows) + 1,
+                "Forward_5to3": f_seq,
+                "Reverse_5to3": r_seq,
+                "Fwd_Tm_C": tm_f,
+                "Rev_Tm_C": tm_r,
+                "Fwd_GC_%": round(res[f"PRIMER_LEFT_{i}_GC_PERCENT"], 1),
+                "Rev_GC_%": round(res[f"PRIMER_RIGHT_{i}_GC_PERCENT"], 1),
+                "Amplicon_bp": res[f"PRIMER_PAIR_{i}_PRODUCT_SIZE"],
+                "Specificity_Status": spec,
+            })
+            if len(rows) >= int(num_return):
+                break
+        if rows:
+            out_df = pd.DataFrame(rows)
+            out_df.attrs["rejected_by_screen"] = rejected
+            out_df.attrs["low_gc_fallback"] = is_fallback
+            return out_df, None
+
+    if last_n_found == 0:
+        return pd.DataFrame(), "No valid primer pairs found under current Tm/amplicon constraints. Try widening Max Amplicon or lowering Optimal Tm."
+    return pd.DataFrame(), (f"Primer3 returned {last_n_found} candidate pair(s) but all failed the clamp/hairpin/dimer screen. "
+                            "Widen the amplicon range or change the optimal Tm.")
