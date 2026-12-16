@@ -9,7 +9,7 @@ import requests
 from Bio import Align, Entrez, SeqIO
 from Bio.SeqUtils.ProtParam import ProteinAnalysis
 
-OPUS_VERSION = "1.6.2"
+OPUS_VERSION = "1.6.3"
 REQUEST_DELAY = 0.35
 
 HEADERS = {
@@ -667,6 +667,8 @@ def run_wake_and_lyse_conservation(organism: str = "Pseudomonas aeruginosa"):
             "N_Missing": len(missing),
             "Missing_Strains": ", ".join(missing),
             "Evidence_Type": "KEGG KO presence (not phenotypic proof)",
+            "Evidence_Strength": ("weak: MalK-type KO (K10111) also marks the MALTOSE transporter; use mtlD / PTS route for mannitol"
+                                  if gene == "mtlK" else "standard"),
         })
 
     return total, pd.DataFrame(rows), gene_loci_map
@@ -1030,6 +1032,21 @@ def search_genbank_phages(host_kw: str, retmax: int = 10, email: str = "opus.res
     return pd.DataFrame(rows)
 
 
+def union_length(intervals) -> int:
+    """Total bases covered by (start, end) half-open intervals, overlaps counted once."""
+    total, cur_s, cur_e = 0, None, None
+    for s, e in sorted((int(a), int(b)) for a, b in intervals if int(b) > int(a)):
+        if cur_e is None or s > cur_e:
+            if cur_e is not None:
+                total += cur_e - cur_s
+            cur_s, cur_e = s, e
+        else:
+            cur_e = max(cur_e, e)
+    if cur_e is not None:
+        total += cur_e - cur_s
+    return total
+
+
 def scan_phage_genbank(accession: str, email: str = "opus.research@example.com") -> dict:
     Entrez.email = email or "opus.research@example.com"
     acc = accession.strip()
@@ -1049,6 +1066,7 @@ def scan_phage_genbank(accession: str, email: str = "opus.research@example.com")
     hypothetical_count = 0
     n_specific = 0
     n_generic = 0
+    cds_intervals = []
 
     for feat in rec.features:
         if feat.type != "CDS":
@@ -1063,8 +1081,13 @@ def scan_phage_genbank(accession: str, email: str = "opus.research@example.com")
         locus_tag = feat.qualifiers.get("locus_tag", ["N/A"])[0]
         start_bp = int(feat.location.start) + 1
         end_bp = int(feat.location.end)
-        length_bp = max(end_bp - start_bp + 1, 1)
-        coord_str = f"{start_bp}..{end_bp}"
+        # 1.6.3: the SPAN (end - start) of a joined / origin-wrapping CDS covers the whole genome, which gave a
+        # coding density of 191.7% for a K. pneumoniae phage. Length is the sum of the real parts instead, and the
+        # genome-wide coding total is the UNION of intervals so overlapping genes are not double-counted.
+        parts = list(getattr(feat.location, "parts", [feat.location]))
+        length_bp = max(sum(int(p.end) - int(p.start) for p in parts), 1)
+        cds_intervals.extend((int(p.start), int(p.end)) for p in parts)
+        coord_str = f"{start_bp}..{end_bp}" if len(parts) == 1 else ",".join(f"{int(p.start)+1}..{int(p.end)}" for p in parts)
 
         if ann_class != "named":
             hypothetical_count += 1
@@ -1158,6 +1181,7 @@ def scan_phage_genbank(accession: str, email: str = "opus.research@example.com")
         "description": rec.description,
         "length_bp": len(seq_str),
         "gc_percent": calc_gc_percent(seq_str),
+        "coding_bp": union_length(cds_intervals),
         "cds_count": cds_count,
         "hypothetical_count": hypothetical_count,
         "hypothetical_pct": hypo_pct,

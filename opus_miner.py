@@ -209,16 +209,22 @@ def mine_all_patterns(
             for (slug, gene), dgrp in div_or_loss.groupby(["organism_slug", "gene"]):
                 org = slug_to_name.get(slug, slug)
                 strains = sorted(set(dgrp["kegg_org"].astype(str)))
+                # 1.6.3: only NO_HIT supports "absent". DIVERGENT (35-70% identity) is usually a paralog, so it is
+                # reported as a weaker lead and never as "confirmed absence" (A. baumannii dctA/abm was a paralog).
+                solid = bool((dgrp["call"] == "NO_HIT").all())
                 findings.append({
                     "finding_id": _fid("true_loss", f"{org}:{gene}"),
                     "category": "INTRASPECIES_GENE_LOSS",
-                    "severity": "HIGH",
+                    "severity": "HIGH" if solid else "MEDIUM",
                     "organisms": [org],
                     "gene_or_feature": str(gene),
-                    "title": f"{org}: confirmed absence of canonical {gene} in {len(dgrp)} strain(s) ({', '.join(strains[:4])})",
+                    "title": (f"{org}: no hit for canonical {gene} in {len(dgrp)} strain(s) ({', '.join(strains[:4])})" if solid else
+                              f"{org}: only a DIVERGENT homolog of {gene} in {len(dgrp)} strain(s) ({', '.join(strains[:4])}); possible paralog, loss NOT shown"),
                     "evidence_summary": (
-                        f"Even in raw DNA, tBLASTn found no intact ortholog in {', '.join(strains)} "
-                        f"(calls: {', '.join(sorted(set(dgrp['call'])))}). Candidate natural knockout lineage for wake-up specificity."
+                        f"tBLASTn found no intact ortholog in {', '.join(strains)} "
+                        f"(calls: {', '.join(sorted(set(dgrp['call'])))}). "
+                        + ("Candidate natural knockout lineage for wake-up specificity." if solid else
+                           "A 35-70% identity hit is usually another paralog of the same KO, so this is not evidence of gene loss; check the other loci of the KO.")
                     ),
                     "proposed_followup": f"Check lineage/metadata of {', '.join(strains[:3])} and compare with sister species.",
                     "lit_query": f'"{org}" "{gene}" deletion OR mutant dormancy',

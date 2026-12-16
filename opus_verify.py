@@ -280,9 +280,17 @@ def verify_phage(ps: Optional[dict]) -> list:
         out.append(_row("Phage", "GC recomputed from FASTA", PASS if abs(gc - ps["gc_percent"]) < 0.05 and len(seq) == ps["length_bp"] else FAIL,
                         f"reported {ps['gc_percent']}% / recomputed {gc}%; length {len(seq)} vs {ps['length_bp']}"))
     if mdf is not None and not mdf.empty:
-        dens = float(mdf["Length_bp"].sum()) / max(ps["length_bp"], 1)
-        out.append(_row("Phage", "Coding density", PASS if 0.80 <= dens <= 0.98 else WARN,
-                        f"{dens*100:.1f}% of genome is CDS (phages typically 85-97%)."))
+        coding_bp = ps.get("coding_bp")
+        if coding_bp is None:  # older scan objects: summed lengths, may double count overlaps
+            coding_bp = float(mdf["Length_bp"].sum())
+        dens = float(coding_bp) / max(ps["length_bp"], 1)
+        if dens > 1.0:
+            out.append(_row("Phage", "Coding density", FAIL,
+                            f"{dens*100:.1f}% of genome is CDS: impossible (>100%). CDS coordinates are being double-counted "
+                            "(joined / origin-wrapping features or overlapping records); do not trust per-gene lengths."))
+        else:
+            out.append(_row("Phage", "Coding density", PASS if 0.80 <= dens <= 0.98 else WARN,
+                            f"{dens*100:.1f}% of genome is CDS, overlaps counted once (phages typically 85-97%)."))
         kb = n / (ps["length_bp"] / 1000.0)
         out.append(_row("Phage", "Genes per kb", PASS if 0.9 <= kb <= 2.0 else WARN, f"{kb:.2f} CDS/kb (phages typically ~1.2-1.8)."))
     br = ps.get("annotation_breakdown")

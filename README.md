@@ -1,8 +1,15 @@
-# OPUS 1.6.2 — Organism Profiling & Unified Sequence System
+# OPUS 1.6.3 — Organism Profiling & Unified Sequence System
 
 Pre-lab discovery workbench (NCBI, BacDive, KEGG, Primer3, phage screening) for the Wake-and-Lyse project.
 
-## What's new in 1.6.2
+## What's new in 1.6.3
+- **tBLASTn cap raised 10 -> 60** genomes per KO (1.6.2 left 5 of 15 E. coli rmf-"missing" genomes unsearched).
+- **KOs absent from every genome are now tested** (scope `all_missing`, the new default) with a donor protein from a well-annotated species (`opus_confirm.DEFAULT_DONOR_LOCI`), 3 genomes per KO. A cross-species HIT/DIVERGENT is a lead; NO_HIT is the first real evidence of absence.
+- **Phage coding density fixed**: CDS length is the sum of its parts (joined / origin-wrapping CDS no longer span the genome) and the genome total is the union of intervals. A value above 100% is now a FAIL, not a WARN.
+- **Matrix shows the corrected %** after tBLASTn (e.g. `59.1 -> 100.0 (tBLASTn +9)`).
+- **`Evidence_Strength` column**: mtlK (K10111, MalK-type) is marked weak; judge mannitol by mtlD / the PTS alternative route.
+
+## Earlier: 1.6.2
 - **Split-ORF / frameshift filter in `opus_confirm.py` (`SPLIT_ORF`):** `tblastn` now exports single-HSP coverage (`qcovhsp`) alongside total subject coverage (`qcovs`). High-identity hits (`>=70%` ID, `>=80%` `qcovs`) whose best single HSP covers `<85%` of the query (e.g. frameshifted or indel-broken ORFs in *M. tuberculosis*) are classified as `SPLIT_ORF` rather than counted as intact rescues.
 - **tBLASTn-aware closed-loop JSON (`opus_schema.py`, `opus_export.py`):** `kegg_profile` now records `tblastn_checked`, `tblastn_rescued`, `tblastn_split_orf`, and `tblastn_divergent`, and `_warnings()` suppresses stale "may be an annotation gap" warnings once tBLASTn resolves them while flagging split-ORF hits explicitly.
 - **AT-rich low-GC Primer3 fallback (`bio_engine.py`):** Templates with GC `<42%` (such as *S. aureus* ~33% GC) automatically fall back to `PRIMER_MIN_GC=25%` / `opt_tm=58 C` when strict 40% GC / 62 C constraints yield zero pairs.

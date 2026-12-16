@@ -14,7 +14,7 @@ import opus_verify
 import opus_confirm
 
 # Force reload of helper modules if Streamlit Cloud kept older versions in sys.modules
-if getattr(be, "OPUS_VERSION", "") != "1.6.2":
+if getattr(be, "OPUS_VERSION", "") != "1.6.3":
     be = importlib.reload(be)
 if not hasattr(opus_export, "build_batch_zip"):
     opus_export = importlib.reload(opus_export)
@@ -23,17 +23,16 @@ if not hasattr(opus_verify, "verify_concordance"):
 
 if not hasattr(opus_export, "build_organism_zip"):
     opus_export = importlib.reload(opus_export)
-if not hasattr(opus_confirm, "SPLIT_MIN_HSP_COV"):
-    opus_confirm = importlib.reload(opus_confirm)
+
 _STALE_MODULES = []
 if not hasattr(opus_confirm, "DIVERGENT_MIN_ID"):
-    _STALE_MODULES.append("opus_confirm.py (old tBLASTn classifier: 35% identity counted as a hit; replace with 1.6.2)")
+    _STALE_MODULES.append("opus_confirm.py (old tBLASTn classifier: 35% identity counted as a hit; replace with 1.6.3)")
 if not hasattr(opus_confirm, "SPLIT_MIN_HSP_COV"):
-    _STALE_MODULES.append("opus_confirm.py (missing 1.6.2 SPLIT_ORF qcovhsp frameshift filter; replace with 1.6.2)")
+    _STALE_MODULES.append("opus_confirm.py (missing 1.6.2 SPLIT_ORF qcovhsp frameshift filter; replace with 1.6.3)")
 if not hasattr(opus_export, "build_organism_zip"):
     _STALE_MODULES.append("opus_export.py (missing build_organism_zip)")
-if getattr(be, "OPUS_VERSION", "") != "1.6.2":
-    _STALE_MODULES.append(f"bio_engine.py (loaded {getattr(be, 'OPUS_VERSION', 'unknown')}, expected 1.6.2)")
+if getattr(be, "OPUS_VERSION", "") != "1.6.3":
+    _STALE_MODULES.append(f"bio_engine.py (loaded {getattr(be, 'OPUS_VERSION', 'unknown')}, expected 1.6.3)")
 if not hasattr(opus_export, "build_batch_zip"):
     _STALE_MODULES.append("opus_export.py (missing build_batch_zip — fallback active)")
 if not hasattr(opus_verify, "verify_concordance"):
@@ -532,7 +531,7 @@ defaults = {
     "verify_online_df": None,
     "confirm_df": None,
     "batch_confirm": True,
-    "batch_max_genomes": 10,
+    "batch_max_genomes": 60,
     "last_full_run_summary": "",
 }
 for k, v in defaults.items():
@@ -922,12 +921,12 @@ def run_batch_scan(presets: list):
             if st.session_state.get("batch_confirm", True):
                 if not opus_confirm.blast_available():
                     confirm_status = "skipped: BLAST+ (tblastn) not installed"
-                elif opus_confirm.select_targets(st.session_state["wake_df"], "variable").empty:
+                elif opus_confirm.select_targets(st.session_state["wake_df"], "all_missing").empty:
                     confirm_status = "nothing to confirm (no variable KOs)"
                 else:
                     bar.progress((i + 0.8) / len(presets), text=f"[{i + 1}/{len(presets)}] {full}: tBLASTn confirmation (downloads genomes, slow)...")
                     try:
-                        cdf = run_confirmation_current("variable", st.session_state.get("batch_max_genomes", 10))
+                        cdf = run_confirmation_current("all_missing", st.session_state.get("batch_max_genomes", 60))
                         if cdf.empty:
                             confirm_status = "no result"
                         else:
@@ -965,7 +964,7 @@ with st.sidebar:
         help="After the cross-check, searches the raw DNA of KEGG genomes that lack a variable KO. Needs BLAST+ (tblastn); "
              "downloads genomes, so the scan takes noticeably longer.")
     st.session_state["batch_max_genomes"] = int(st.number_input(
-        "Max missing genomes per KO (tBLASTn)", min_value=1, max_value=60, value=int(st.session_state.get("batch_max_genomes", 10)), step=1))
+        "Max missing genomes per KO (tBLASTn)", min_value=1, max_value=60, value=int(st.session_state.get("batch_max_genomes", 60)), step=1))
     if st.button("SCAN ALL 6 PRESETS + CROSS-CHECK + tBLASTn", type="primary", use_container_width=True,
                  help="Runs the complete search, the online UniProt + KEGG cross-check and (if ticked) the tBLASTn confirmation "
                       "for every preset, then offers one ZIP with all dossiers and tBLASTn results. Takes many minutes: keep this page open."):
@@ -1005,9 +1004,9 @@ with st.sidebar:
         "Counts a genome as rescued only for a near-identical (>=70%) full-length hit; 35-70% is reported as DIVERGENT (probably a paralog). Needs BLAST+ (tblastn) on this machine; downloads one genome per strain, so it is slow."
     )
     _cc1, _cc2, _cc3 = st.columns([1.2, 1, 1])
-    _scope = _cc1.selectbox("KOs to check", ["variable", "all_missing"], index=0,
-                            help="'variable' = present in some genomes only. 'all_missing' also checks KOs absent from every genome.")
-    _maxg = _cc2.number_input("Max missing genomes per KO", min_value=1, max_value=60, value=10, step=1)
+    _scope = _cc1.selectbox("KOs to check", ["variable", "all_missing"], index=1,
+                            help="'variable' = present in some genomes only. 'all_missing' (default since 1.6.3) also checks KOs absent from every genome, using a donor protein from another species.")
+    _maxg = _cc2.number_input("Max missing genomes per KO", min_value=1, max_value=60, value=60, step=1)
     _wdf_now = st.session_state["wake_df"]
     _targets = opus_confirm.select_targets(_wdf_now, _scope)
     _gene_pick = _cc3.multiselect("Genes (blank = all)", list(_targets["Gene"]) if len(_targets) else [])

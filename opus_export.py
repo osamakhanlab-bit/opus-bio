@@ -269,10 +269,18 @@ def cross_organism_matrix(results: list) -> pd.DataFrame:
             spl = int(x.get("tBLASTn_Split_ORF", 0) or 0)
         except (ValueError, TypeError):
             spl = 0
+        adj = ""
+        try:
+            have, tot = (int(v) for v in str(x.get("Strains", "")).split("/"))
+            if resc > 0 and tot:
+                adj = f"{100.0 * min(have + resc, tot) / tot:.1f}"
+        except (ValueError, TypeError):
+            pass
+        base = f"{txt} -> {adj}" if adj else txt   # KEGG % -> % after tBLASTn rescues
         if resc > 0 and spl > 0:
-            txt += f" (tBLASTn +{resc}, {spl} split)"
+            txt = f"{base} (tBLASTn +{resc}, {spl} split)"
         elif resc > 0:
-            txt += f" (tBLASTn +{resc})"
+            txt = f"{base} (tBLASTn +{resc})"
         elif spl > 0:
             txt += f" (tBLASTn {spl} split)"
         return txt

@@ -116,7 +116,7 @@ def scan_viral_organism(virus_query: str, email: str) -> dict:
         if feat.type != "CDS":
             continue
         cds_count += 1
-        cds_bp += max(int(feat.location.end) - int(feat.location.start), 0)
+        cds_bp += sum(int(p.end) - int(p.start) for p in getattr(feat.location, "parts", [feat.location]))
         prod = feat.qualifiers.get("product", [None])[0]
         if be.classify_annotation(prod) != "named":
             hypo_count += 1
@@ -149,7 +149,7 @@ def scan_bacterial_organism(
     cache_dir: str = DEFAULT_CACHE_DIR,
     run_online: bool = True,
     run_tblastn: bool = True,
-    max_genomes: int = 10,
+    max_genomes: int = 60,
     cross_species: bool = False,
 ) -> dict:
     """Headless equivalent of OPUS 1.6.2's complete search + online verify + cached tBLASTn."""
@@ -238,7 +238,7 @@ def run_agent_cycle(
     only_organism: Optional[str] = None,
     force: bool = False,
     run_tblastn: bool = True,
-    max_genomes: int = 10,
+    max_genomes: int = 60,
     cross_species: bool = False,
     check_literature: bool = False,
     auto_enqueue_followups: bool = False,
@@ -326,7 +326,7 @@ def main(argv=None):
     p_run.add_argument("--only", default=None, help="Scan a single named organism immediately")
     p_run.add_argument("--force", action="store_true", help="Ignore refresh_days freshness cache")
     p_run.add_argument("--no-tblastn", action="store_true")
-    p_run.add_argument("--max-genomes", type=int, default=10)
+    p_run.add_argument("--max-genomes", type=int, default=60)
     p_run.add_argument("--cross-species", action="store_true", help="Run cross-species tBLASTn on 0%-KO genes using DB donors")
     p_run.add_argument("--check-literature", action="store_true", help="Check OpenAlex paper counts for each finding")
     p_run.add_argument("--auto-enqueue", action="store_true", help="Append suggested sister comparators to scan_queue.json")

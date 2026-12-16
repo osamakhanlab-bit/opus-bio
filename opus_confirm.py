@@ -36,6 +36,18 @@ DIVERGENT_MIN_ID = 35.0  # 35-70% identity with good coverage: DIVERGENT (report
 BLAST_OUTFMT = "6 sseqid sstart send pident qcovs qcovhsp evalue bitscore"
 DATASETS_URL = "https://api.ncbi.nlm.nih.gov/datasets/v2/genome/accession/{acc}/download"
 
+# OPUS 1.6.3: KOs that KEGG finds in NO genome of an organism (e.g. rmf in A. baumannii, hpf in M. tuberculosis) were
+# never tested, so "absent" meant "KEGG has no annotation", not "no gene". With scope='all_missing' they are now searched
+# with a protein from a well-annotated donor genome (loci below are taken from the OPUS 1.6.2 KO tables). A cross-species
+# HIT/DIVERGENT call is a lead to check by hand; a NO_HIT is the first evidence that the gene really is absent.
+DEFAULT_DONOR_LOCI = {
+    "dctA": "eco:b3528", "aceE": "eco:b0114", "dadX": "eco:b1190", "dadA": "eco:b1189",
+    "hpf": "eco:b3203", "rmf": "eco:b0953", "hflX": "eco:b4173",
+    "mtlK": "pae:PA2341", "mtlD": "pae:PA2342",
+}
+ABSENT_MAX_GENOMES = 3   # a KO at 0% is missing from every genome, so a few genomes are enough to test it
+DEFAULT_MAX_GENOMES = 60  # 1.6.2 stopped at 10 and left 5 of 15 E. coli rmf-"missing" genomes unsearched
+
 CONFIRM_COLUMNS = [
     "Gene", "KO_ID", "Kegg_Org", "Assembly", "Role", "Call",
     "Identity_%", "Query_Cov_%", "Best_HSP_Cov_%", "Evalue", "Best_Hit", "Note",
@@ -185,7 +197,7 @@ def select_targets(wake_df: pd.DataFrame, scope: str = "variable") -> pd.DataFra
     return wake_df[mask]
 
 
-def confirm_variable_kos(wake_df: pd.DataFrame, *, scope: str = "variable", max_genomes: int = 10,
+def confirm_variable_kos(wake_df: pd.DataFrame, *, scope: str = "variable", max_genomes: int = DEFAULT_MAX_GENOMES,
                          genes: Optional[list] = None, getter: Optional[Callable] = None,
                          fetch_genome: Optional[Callable] = None, blast: Optional[Callable] = None,
                          progress: Optional[Callable] = None,
@@ -223,8 +235,19 @@ def confirm_variable_kos(wake_df: pd.DataFrame, *, scope: str = "variable", max_
                 header, seq = ov[0], ov[1]
                 control_org = ov[2] if len(ov) > 2 else None
                 cross_note = f"cross-species query ({header})"
+            elif scope == "all_missing" and gene in DEFAULT_DONOR_LOCI and float(r.get("Conservation_%", 0) or 0) == 0.0:
+                donor = DEFAULT_DONOR_LOCI[gene]
+                try:
+                    header, seq = fetch_query_protein(donor, getter)
+                except Exception as e:
+                    rows.append(_row(gene, ko, donor.split(":")[0], "", "query", "ERROR", note=f"donor protein {donor}: {e}"))
+                    continue
+                control_org = donor.split(":")[0]
+                cross_note = f"cross-species query from {donor}: identity below 70% is expected, treat HIT/DIVERGENT as a lead to check by hand"
             else:
                 continue
+            is_absent = float(r.get("Conservation_%", 0) or 0) == 0.0
+            gene_cap = min(max_genomes, ABSENT_MAX_GENOMES) if is_absent else max_genomes
 
             qfa = os.path.join(tmp, f"query_{gene}.faa")
             with open(qfa, "w") as fh:
@@ -233,8 +256,8 @@ def confirm_variable_kos(wake_df: pd.DataFrame, *, scope: str = "variable", max_
             if int(r.get("N_Loci_Example_Org", 1) or 1) > 1:
                 paralog_note = (f"{r.get('N_Loci_Example_Org')} loci share this KO in the query genome: a hit may be "
                                 "a different paralog (e.g. alr vs dadX), so treat HIT as 'some homolog present'.")
-            jobs = ([(control_org, "control")] if control_org else []) + [(m, "missing") for m in missing[:max_genomes]]
-            skipped = max(0, len(missing) - max_genomes)
+            jobs = ([(control_org, "control")] if control_org else []) + [(m, "missing") for m in missing[:gene_cap]]
+            skipped = max(0, len(missing) - gene_cap)
             for i, (org, role) in enumerate(jobs):
                 if progress:
                     progress(f"{gene}: {org} ({role})", i, len(jobs))
@@ -258,7 +281,7 @@ def confirm_variable_kos(wake_df: pd.DataFrame, *, scope: str = "variable", max_
                 rows.append(_row(gene, ko, org, acc, role, call, best, "; ".join(note_parts)))
             if skipped:
                 rows.append(_row(gene, ko, "", "", "missing", "NOT_SEARCHED",
-                                 note=f"{skipped} further missing genome(s) not searched (max_genomes={max_genomes})"))
+                                 note=f"{skipped} further missing genome(s) not searched (cap={gene_cap})"))
     finally:
         shutil.rmtree(tmp, ignore_errors=True)
     return pd.DataFrame(rows, columns=CONFIRM_COLUMNS)
