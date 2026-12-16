@@ -176,7 +176,7 @@ class TestOpusMemoryAndMiner(unittest.TestCase):
         self.assertFalse(mat.empty)
         self.assertIn("Mycobacterium tuberculosis", mat.columns)
         digest = opus_miner.write_discovery_digest(self.mem, findings, followups, os.path.join(self.tmp, "DIGEST.md"))
-        self.assertIn("OPUS 1.6.2 — Autonomous Discovery Digest", digest)
+        self.assertIn("OPUS 1.6.3 — Autonomous Discovery Digest", digest)
         self.assertIn("HIGH_NOVELTY_LEAD", digest)
 
     def test_closedloop_json_162_tblastn_warnings(self):
