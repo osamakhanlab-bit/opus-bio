@@ -4,7 +4,7 @@ import io, json, os, sys, unittest, zipfile
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 import pandas as pd
 import bio_engine as be
-import opus_export as ox
+import gnoto_export as gx
 
 
 def wdf(pct_mtl, alt=""):
@@ -25,13 +25,13 @@ def ok(name, pct, alt=""):
 
 class TestBatchZip(unittest.TestCase):
     def build(self, results):
-        raw = ox.build_batch_zip(results, "9.9.9", "2026-12-14 16:00 UTC")
+        raw = gx.build_batch_zip(results, "9.9.9", "2026-12-14 16:00 UTC")
         return zipfile.ZipFile(io.BytesIO(raw))
 
     def test_layout_and_content(self):
         z = self.build([ok("Escherichia coli", 0.0, "64/64"), ok("Pseudomonas aeruginosa", 95.5)])
         names = z.namelist()
-        root = "OPUS_v9.9.9_AllOrganisms_2026-12-14/"
+        root = "Gnoto_v9.9.9_AllOrganisms_2026-12-14/"
         for f in ("00_SUMMARY.md", "01_cross_organism_KO_matrix.csv", "02_cross_organism_KO_long.csv",
                   "escherichia-coli/dossier.md", "escherichia-coli/ko_table.csv", "escherichia-coli/closedloop.json",
                   "escherichia-coli/sequences.fasta", "pseudomonas-aeruginosa/dossier.md"):
@@ -40,7 +40,7 @@ class TestBatchZip(unittest.TestCase):
 
     def test_matrix_shows_alt_route(self):
         z = self.build([ok("Escherichia coli", 0.0, "64/64"), ok("Pseudomonas aeruginosa", 95.5)])
-        csv = z.read("OPUS_v9.9.9_AllOrganisms_2026-12-14/01_cross_organism_KO_matrix.csv").decode()
+        csv = z.read("Gnoto_v9.9.9_AllOrganisms_2026-12-14/01_cross_organism_KO_matrix.csv").decode()
         self.assertIn("0 (alt 100)", csv)
         self.assertIn("95.5", csv)
         self.assertIn("Escherichia coli", csv.splitlines()[0])
@@ -48,13 +48,13 @@ class TestBatchZip(unittest.TestCase):
     def test_failed_organism_is_reported_not_fatal(self):
         z = self.build([ok("Escherichia coli", 100.0),
                         {"label": "K. pneumoniae", "organism": "Klebsiella pneumoniae", "error": "RuntimeError: boom"}])
-        summ = z.read("OPUS_v9.9.9_AllOrganisms_2026-12-14/00_SUMMARY.md").decode()
+        summ = z.read("Gnoto_v9.9.9_AllOrganisms_2026-12-14/00_SUMMARY.md").decode()
         self.assertIn("FAILED: RuntimeError: boom", summ)
         self.assertFalse([n for n in z.namelist() if "klebsiella" in n])
 
     def test_all_failed_still_makes_a_zip(self):
         z = self.build([{"label": "x", "organism": "x", "error": "e"}])
-        self.assertIn("No successful runs", z.read("OPUS_v9.9.9_AllOrganisms_2026-12-14/01_cross_organism_KO_matrix.csv").decode())
+        self.assertIn("No successful runs", z.read("Gnoto_v9.9.9_AllOrganisms_2026-12-14/01_cross_organism_KO_matrix.csv").decode())
 
     def test_duplicate_names_do_not_overwrite(self):
         z = self.build([ok("Escherichia coli", 1.0), ok("Escherichia coli", 2.0)])

@@ -9,11 +9,14 @@ import requests
 from Bio import Align, Entrez, SeqIO
 from Bio.SeqUtils.ProtParam import ProteinAnalysis
 
-OPUS_VERSION = "1.6.3"
+APP_NAME = "Gnoto"
+APP_SUBTITLE = "Genome-Confirmed Ortholog & Pathway Verification Workbench"
+GNOTO_VERSION = "2.0.0"
+FORMER_NAME = "OPUS 1.6.3"
 REQUEST_DELAY = 0.35
 
 HEADERS = {
-    "User-Agent": f"OPUS-BioWorkbench/{OPUS_VERSION} (Academic Research Tool)",
+    "User-Agent": f"Gnoto-BioWorkbench/{GNOTO_VERSION} (Academic Research Tool; formerly OPUS)",
     "Accept": "application/json",
 }
 
@@ -109,7 +112,7 @@ def check_strain_match(ncbi_strain: str, bacdive_strain: str):
     )
 
 
-def resolve_organism_name(raw_query: str, email: str = "opus.research@example.com") -> str:
+def resolve_organism_name(raw_query: str, email: str = "gnoto.research@example.com") -> str:
     """
     Normalizes common shorthand/typos (e.g. 'A. Baumani' -> 'Acinetobacter baumannii')
     and resolves the canonical scientific name via NCBI Taxonomy when possible.
@@ -122,7 +125,7 @@ def resolve_organism_name(raw_query: str, email: str = "opus.research@example.co
         return COMMON_ABBREV_MAP[low]
 
     try:
-        Entrez.email = email or "opus.research@example.com"
+        Entrez.email = email or "gnoto.research@example.com"
         for term in (f"{cleaned}[Scientific Name]", cleaned):
             time.sleep(REQUEST_DELAY)
             h = Entrez.esearch(db="taxonomy", term=term, retmax=1)
@@ -144,8 +147,8 @@ def resolve_organism_name(raw_query: str, email: str = "opus.research@example.co
 # ------------------------------------------------------------------------------
 # 1. NCBI DATASETS v2 & TAXONOMY ENGINE (WITH GENOME STRAIN PROVENANCE)
 # ------------------------------------------------------------------------------
-def fetch_ncbi_genome_summary(organism: str, email: str = "opus.research@example.com") -> dict:
-    Entrez.email = email or "opus.research@example.com"
+def fetch_ncbi_genome_summary(organism: str, email: str = "gnoto.research@example.com") -> dict:
+    Entrez.email = email or "gnoto.research@example.com"
     retrieved = utc_now_str()
     query_org = resolve_organism_name(organism, email=email)
     result = {
@@ -467,7 +470,7 @@ WAKE_TARGETS = [
 # "KO absent" must never be read as "cannot use the substrate" (e.g. S. aureus uses pdhA/pdhB, not
 # aceE; E. coli and S. aureus take up mannitol by a PTS and use mannitol-1-phosphate 5-dehydrogenase).
 # Each entry: (KO, label, words that KEGG's definition of that KO must contain).
-# These IDs are re-checked against KEGG by opus_verify.run_online (a wrong ID is reported there).
+# These IDs are re-checked against KEGG by gnoto_verify.run_online (a wrong ID is reported there).
 ALT_ROUTES = {
     "aceE": [("K00161", "pdhA (PDH E1 alpha)", ["pyruvate dehydrogenase"]),
              ("K00162", "pdhB (PDH E1 beta)", ["pyruvate dehydrogenase"])],
@@ -760,8 +763,8 @@ def fetch_kegg_ortholog_records(loci_list: list, max_count: int = 3, max_len: in
 # ------------------------------------------------------------------------------
 # 4. PAIRWISE ALIGNMENT & MATRIX DIFF (WITH COVERAGE, GAPS & TRUNCATION GUARD)
 # ------------------------------------------------------------------------------
-def fetch_fasta_by_accession(acc: str, email: str = "opus.research@example.com", max_len: int = 4000):
-    Entrez.email = email or "opus.research@example.com"
+def fetch_fasta_by_accession(acc: str, email: str = "gnoto.research@example.com", max_len: int = 4000):
+    Entrez.email = email or "gnoto.research@example.com"
     acc_clean = acc.strip()
     for db in ("nucleotide", "protein"):
         try:
@@ -985,8 +988,8 @@ def classify_annotation(product: str) -> str:
     return "named"
 
 
-def search_genbank_phages(host_kw: str, retmax: int = 10, email: str = "opus.research@example.com") -> pd.DataFrame:
-    Entrez.email = email or "opus.research@example.com"
+def search_genbank_phages(host_kw: str, retmax: int = 10, email: str = "gnoto.research@example.com") -> pd.DataFrame:
+    Entrez.email = email or "gnoto.research@example.com"
     clean_kw = host_kw.strip()
     if not clean_kw:
         return pd.DataFrame()
@@ -1047,8 +1050,8 @@ def union_length(intervals) -> int:
     return total
 
 
-def scan_phage_genbank(accession: str, email: str = "opus.research@example.com") -> dict:
-    Entrez.email = email or "opus.research@example.com"
+def scan_phage_genbank(accession: str, email: str = "gnoto.research@example.com") -> dict:
+    Entrez.email = email or "gnoto.research@example.com"
     acc = accession.strip()
     time.sleep(REQUEST_DELAY)
     handle = Entrez.efetch(db="nucleotide", id=acc, rettype="gbwithparts", retmode="text")
@@ -1367,7 +1370,7 @@ def engineer_cancer_phage_fusion(
 # ------------------------------------------------------------------------------
 # 7. PRIMER3 GC-OPTIMIZED PCR DESIGNER (VERSION-SAFE)
 # ------------------------------------------------------------------------------
-# Primer quality thresholds. Shared by design (filter) and opus_verify (independent re-check) so the tool
+# Primer quality thresholds. Shared by design (filter) and gnoto_verify (independent re-check) so the tool
 # never designs primers that its own verifier then flags.
 PRIMER_MAX_END_GC = 3        # max G/C in last 5 nt (3' clamp)
 PRIMER_HAIRPIN_DG = -3.0     # kcal/mol; more negative = flagged

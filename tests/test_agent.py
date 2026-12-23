@@ -1,4 +1,4 @@
-"""Offline tests for the OPUS 1.6.2 Autonomous Discovery Agent (memory, miner, viral/bacterial cycle, digest)."""
+"""Offline tests for the Gnoto 2.0.0 Autonomous Discovery Agent (memory, miner, viral/bacterial cycle, digest)."""
 import json
 import os
 import shutil
@@ -11,10 +11,10 @@ import pandas as pd
 
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 import bio_engine as be
-import opus_agent
-import opus_export
-import opus_miner
-from opus_memory import OpusMemory, cached_genome_fetcher
+import gnoto_agent
+import gnoto_export
+import gnoto_miner
+from gnoto_memory import GnotoMemory, cached_genome_fetcher
 
 
 def _make_wake_df(org, rows):
@@ -34,11 +34,11 @@ def _make_wake_df(org, rows):
     return pd.DataFrame(full)
 
 
-class TestOpusMemoryAndMiner(unittest.TestCase):
+class TestGnotoMemoryAndMiner(unittest.TestCase):
     def setUp(self):
-        self.tmp = tempfile.mkdtemp(prefix="opus_agent_test_")
-        self.db_path = os.path.join(self.tmp, "opus_memory.db")
-        self.mem = OpusMemory(self.db_path)
+        self.tmp = tempfile.mkdtemp(prefix="gnoto_agent_test_")
+        self.db_path = os.path.join(self.tmp, "gnoto_memory.db")
+        self.mem = GnotoMemory(self.db_path)
 
     def tearDown(self):
         shutil.rmtree(self.tmp, ignore_errors=True)
@@ -65,7 +65,7 @@ class TestOpusMemoryAndMiner(unittest.TestCase):
             {"Module": "Genotype-Phenotype", "Check": "D-Mannitol: KO route vs BacDive", "Status": "WARN", "Detail": "DISCORDANT"},
         ])
         self.mem.save_bacterial_run(
-            organism="Acinetobacter baumannii", opus_version=be.OPUS_VERSION,
+            organism="Acinetobacter baumannii", gnoto_version=be.GNOTO_VERSION,
             ncbi={"tax_id": "470", "genome_strain": "ATCC 19606", "accession": "GCF_009035845.1", "assembly_level": "Complete",
                   "genome_mb": 4.0, "gc_percent": 39.0, "gene_count": 3832, "lineage": "Bacteria"},
             bacdive={"found": True, "bacdive_id": "8093", "strain_designation": "2208"},
@@ -75,7 +75,7 @@ class TestOpusMemoryAndMiner(unittest.TestCase):
                         "n_specific_flags": 1, "n_generic_flags": 2,
                         "useful": {"lysis_endolysin": ["a"], "tail_fiber_rbp": ["b"], "depolymerase": []},
                         "classification": "Uncertain"},
-            verify_df=ab_vdf, closedloop_doc={"opus_version": be.OPUS_VERSION},
+            verify_df=ab_vdf, closedloop_doc={"gnoto_version": be.GNOTO_VERSION},
         )
 
         # 2. Mycobacterium tuberculosis: SPLIT_ORF across two genes in same assembly (mtg) + S. aureus pathway swap
@@ -92,12 +92,12 @@ class TestOpusMemoryAndMiner(unittest.TestCase):
              "Call": "SPLIT_ORF", "Identity_%": 100.0, "Query_Cov_%": 100.0, "Best_HSP_Cov_%": 82.2, "Evalue": "0.0", "Best_Hit": "c:1-1221", "Note": ""},
         ])
         self.mem.save_bacterial_run(
-            organism="Mycobacterium tuberculosis", opus_version=be.OPUS_VERSION,
+            organism="Mycobacterium tuberculosis", gnoto_version=be.GNOTO_VERSION,
             ncbi={"tax_id": "1773", "genome_strain": "H37Rv", "accession": "GCF_000195955.2", "assembly_level": "Complete",
                   "genome_mb": 4.41, "gc_percent": 65.5, "gene_count": 4008, "lineage": "Bacteria"},
             bacdive={"found": False}, wake_df=mtb_wake, confirm_df=mtb_tb, phage_scan=None,
             verify_df=pd.DataFrame([{"Module": "Atlas", "Check": "ok", "Status": "PASS", "Detail": "ok"}]),
-            closedloop_doc={"opus_version": be.OPUS_VERSION},
+            closedloop_doc={"gnoto_version": be.GNOTO_VERSION},
         )
 
         # 3. Staphylococcus aureus: alt-route swap on aceE (pdhA/pdhB) + Pseudomonas aeruginosa donor for rmf
@@ -106,12 +106,12 @@ class TestOpusMemoryAndMiner(unittest.TestCase):
              "pct": 0.0, "call": "alt_route_only", "alt_route": "K00161 pdhA + K00162 pdhB", "alt_strains": "53/53"},
         ])
         self.mem.save_bacterial_run(
-            organism="Staphylococcus aureus", opus_version=be.OPUS_VERSION,
+            organism="Staphylococcus aureus", gnoto_version=be.GNOTO_VERSION,
             ncbi={"tax_id": "1280", "genome_strain": "NCTC 8325", "accession": "GCF_000013425.1", "assembly_level": "Complete",
                   "genome_mb": 2.82, "gc_percent": 33.0, "gene_count": 2872, "lineage": "Bacteria"},
             bacdive={"found": False}, wake_df=sa_wake, confirm_df=None, phage_scan=None,
             verify_df=pd.DataFrame([{"Module": "Atlas", "Check": "ok", "Status": "PASS", "Detail": "ok"}]),
-            closedloop_doc={"opus_version": be.OPUS_VERSION},
+            closedloop_doc={"gnoto_version": be.GNOTO_VERSION},
         )
 
         pa_wake = _make_wake_df("Pseudomonas aeruginosa", [
@@ -119,12 +119,12 @@ class TestOpusMemoryAndMiner(unittest.TestCase):
              "pct": 100.0, "call": "primary_present"},
         ])
         self.mem.save_bacterial_run(
-            organism="Pseudomonas aeruginosa", opus_version=be.OPUS_VERSION,
+            organism="Pseudomonas aeruginosa", gnoto_version=be.GNOTO_VERSION,
             ncbi={"tax_id": "287", "genome_strain": "PAO1", "accession": "GCF_000006765.1", "assembly_level": "Complete",
                   "genome_mb": 6.26, "gc_percent": 66.6, "gene_count": 5600, "lineage": "Bacteria"},
             bacdive={"found": False}, wake_df=pa_wake, confirm_df=None, phage_scan=None,
             verify_df=pd.DataFrame([{"Module": "Atlas", "Check": "ok", "Status": "PASS", "Detail": "ok"}]),
-            closedloop_doc={"opus_version": be.OPUS_VERSION},
+            closedloop_doc={"gnoto_version": be.GNOTO_VERSION},
         )
 
         # 4. Two viruses
@@ -134,14 +134,14 @@ class TestOpusMemoryAndMiner(unittest.TestCase):
             "cds_count": 306, "hypothetical_pct": 74.5, "coding_density_pct": 91.2,
             "lineage": "Viruses", "host_hint": "Pseudomonas aeruginosa",
             "detected_domains": {"rdrp_polymerase": 2, "capsid_structural": 4},
-        }, be.OPUS_VERSION)
+        }, be.GNOTO_VERSION)
         self.mem.save_viral_profile({
             "virus_name": "Dengue virus", "tax_id": "12637", "accession": "NC_001477.1",
             "description": "Dengue virus 1", "genome_bp": 10735, "gc_percent": 46.7,
             "cds_count": 1, "hypothetical_pct": 0.0, "coding_density_pct": 94.8,
             "lineage": "Viruses", "host_hint": "Homo sapiens",
             "detected_domains": {"rdrp_polymerase": 1, "protease": 1, "surface_entry": 1},
-        }, be.OPUS_VERSION)
+        }, be.GNOTO_VERSION)
 
     def test_persistence_freshness_and_donor_lookup(self):
         self._seed_two_bacteria_and_viruses()
@@ -153,7 +153,7 @@ class TestOpusMemoryAndMiner(unittest.TestCase):
     def test_miner_detects_all_patterns_and_novelty(self):
         self._seed_two_bacteria_and_viruses()
         fake_oa = lambda url, params=None, expect_json=True: {"meta": {"count": 2}}
-        findings, followups = opus_miner.mine_all_patterns(self.mem, check_literature=True, openalex_getter=fake_oa)
+        findings, followups = gnoto_miner.mine_all_patterns(self.mem, check_literature=True, openalex_getter=fake_oa)
         cats = {f["category"] for f in findings}
         self.assertIn("PARALOG_EXPANSION", cats)
         self.assertIn("PATHWAY_SWAP", cats)
@@ -172,11 +172,11 @@ class TestOpusMemoryAndMiner(unittest.TestCase):
         self.assertTrue(any("Acinetobacter calcoaceticus" == x["organism"] for x in followups))
 
         # Export matrix and digest
-        mat = opus_miner.export_cross_organism_matrix(self.mem, os.path.join(self.tmp, "mat.csv"))
+        mat = gnoto_miner.export_cross_organism_matrix(self.mem, os.path.join(self.tmp, "mat.csv"))
         self.assertFalse(mat.empty)
         self.assertIn("Mycobacterium tuberculosis", mat.columns)
-        digest = opus_miner.write_discovery_digest(self.mem, findings, followups, os.path.join(self.tmp, "DIGEST.md"))
-        self.assertIn("OPUS 1.6.3 — Autonomous Discovery Digest", digest)
+        digest = gnoto_miner.write_discovery_digest(self.mem, findings, followups, os.path.join(self.tmp, "DIGEST.md"))
+        self.assertIn("Gnoto 2.0.0 — Autonomous Discovery Digest", digest)
         self.assertIn("HIGH_NOVELTY_LEAD", digest)
 
     def test_closedloop_json_162_tblastn_warnings(self):
@@ -186,7 +186,7 @@ class TestOpusMemoryAndMiner(unittest.TestCase):
             {"axis": "Sodium Fumarate", "gene": "dctA", "ko": "K11103", "locus": "mtu:Rv2443",
              "strains": "27/34", "pct": 79.4, "call": "primary_variable", "tb_chk": "7/7", "tb_resc": 4, "tb_spl": 3},
         ])
-        doc = opus_export.build_round({"target_organism": "Test Org", "wake_organism": "Test Org",
+        doc = gnoto_export.build_round({"target_organism": "Test Org", "wake_organism": "Test Org",
                                        "wake_df": w, "wake_total_strains": 22})
         joined = " | ".join(doc["warnings"])
         # rmf was 100% rescued -> stale "may be an annotation/gene-call gap" warning suppressed
@@ -198,7 +198,7 @@ class TestOpusMemoryAndMiner(unittest.TestCase):
 
     def test_agent_cycle_runs_offline_and_respects_freshness(self):
         qpath = os.path.join(self.tmp, "scan_queue.json")
-        opus_agent.save_queue({
+        gnoto_agent.save_queue({
             "refresh_days": 90,
             "email": "test@example.com",
             "items": [
@@ -209,7 +209,7 @@ class TestOpusMemoryAndMiner(unittest.TestCase):
 
         def fake_bact(org, **kw):
             kw["memory"].save_bacterial_run(
-                organism=org, opus_version=be.OPUS_VERSION,
+                organism=org, gnoto_version=be.GNOTO_VERSION,
                 ncbi={"tax_id": "562", "genome_strain": "K-12", "accession": "GCF_000005845.2", "assembly_level": "Complete",
                       "genome_mb": 4.6, "gc_percent": 50.8, "gene_count": 4300, "lineage": "Bacteria"},
                 bacdive={"found": False},
@@ -229,15 +229,15 @@ class TestOpusMemoryAndMiner(unittest.TestCase):
                 "detected_domains": {"rdrp_polymerase": 1},
             }
 
-        with mock.patch.object(opus_agent, "scan_bacterial_organism", side_effect=fake_bact), \
-             mock.patch.object(opus_agent, "scan_viral_organism", side_effect=fake_vir):
-            out1 = opus_agent.run_agent_cycle(queue_path=qpath, db_path=self.db_path, max_orgs=5)
+        with mock.patch.object(gnoto_agent, "scan_bacterial_organism", side_effect=fake_bact), \
+             mock.patch.object(gnoto_agent, "scan_viral_organism", side_effect=fake_vir):
+            out1 = gnoto_agent.run_agent_cycle(queue_path=qpath, db_path=self.db_path, max_orgs=5)
             self.assertEqual(len(out1["scanned"]), 2)
             self.assertEqual(out1["errors"], [])
             self.assertTrue(os.path.exists(os.path.join(self.tmp, "DISCOVERY_DIGEST.md")))
 
             # Second run within refresh_days skips both cleanly
-            out2 = opus_agent.run_agent_cycle(queue_path=qpath, db_path=self.db_path, max_orgs=5)
+            out2 = gnoto_agent.run_agent_cycle(queue_path=qpath, db_path=self.db_path, max_orgs=5)
             self.assertEqual(out2["scanned"], [])
             self.assertEqual(len(out2["skipped_fresh"]), 2)
 

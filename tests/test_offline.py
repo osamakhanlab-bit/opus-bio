@@ -3,8 +3,8 @@ import json, os, sys, unittest
 import pandas as pd
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 import bio_engine as be
-import opus_export
-from opus_schema import Round
+import gnoto_export
+from gnoto_schema import Round
 
 
 class TestKeywordScreen(unittest.TestCase):
@@ -38,7 +38,7 @@ class TestExport(unittest.TestCase):
                 "wake_df": wake, "wake_total_strains": 22, "atlas_ncbi": None, "atlas_bacdive": None, "phage_scan": ps}
 
     def test_round_valid_and_priors(self):
-        doc = opus_export.build_round(self.state())
+        doc = gnoto_export.build_round(self.state())
         Round.model_validate(json.loads(json.dumps(doc)))
         names = {p["substrates"][0]["name"]: p for p in doc["wake_priors"]}
         self.assertNotIn("Ribosome Dormancy", names)
@@ -48,7 +48,7 @@ class TestExport(unittest.TestCase):
         self.assertEqual(len(doc["kegg_profile"]), 4)
 
     def test_warnings_and_control_specs(self):
-        doc = opus_export.build_round(self.state())
+        doc = gnoto_export.build_round(self.state())
         w = " | ".join(doc["warnings"])
         self.assertIn("lifestyle unverified", w)
         self.assertIn("dormancy_model not set", w)
@@ -58,10 +58,10 @@ class TestExport(unittest.TestCase):
 
     def test_low_hypothetical_warns(self):
         st = self.state(); st["phage_scan"]["hypothetical_pct"] = 1.4
-        self.assertIn("heavily curated", " ".join(opus_export.build_round(st)["warnings"]))
+        self.assertIn("heavily curated", " ".join(gnoto_export.build_round(st)["warnings"]))
 
     def test_prime_window_rules(self):
-        base = opus_export.build_round(self.state())
+        base = gnoto_export.build_round(self.state())
         def run(order, win):
             d = json.loads(json.dumps(base))
             d["design"]["suggested_runs"] = [{
@@ -75,7 +75,7 @@ class TestExport(unittest.TestCase):
 
     def test_empty_state_raises(self):
         with self.assertRaises(ValueError):
-            opus_export.build_round({"target_organism": "x"})
+            gnoto_export.build_round({"target_organism": "x"})
 
 
 if __name__ == "__main__":

@@ -9,34 +9,35 @@ import plotly.express as px
 import plotly.graph_objects as go
 import streamlit as st
 import bio_engine as be
-import opus_export
-import opus_verify
-import opus_confirm
+import gnoto_export
+import gnoto_verify
+import gnoto_confirm
 
 # Force reload of helper modules if Streamlit Cloud kept older versions in sys.modules
-if getattr(be, "OPUS_VERSION", "") != "1.6.3":
+if getattr(be, "GNOTO_VERSION", "") != "2.0.0":
     be = importlib.reload(be)
-if not hasattr(opus_export, "build_batch_zip"):
-    opus_export = importlib.reload(opus_export)
-if not hasattr(opus_verify, "verify_concordance"):
-    opus_verify = importlib.reload(opus_verify)
-
-if not hasattr(opus_export, "build_organism_zip"):
-    opus_export = importlib.reload(opus_export)
+if getattr(gnoto_confirm, "CONFIRM_VERSION", "") != "2.0.0" or not hasattr(gnoto_confirm, "DIVERGENT_MIN_HSP_COV"):
+    gnoto_confirm = importlib.reload(gnoto_confirm)
+if not hasattr(gnoto_export, "build_batch_zip") or not hasattr(gnoto_export, "build_tblastn_filter_csv"):
+    gnoto_export = importlib.reload(gnoto_export)
+if not hasattr(gnoto_verify, "verify_concordance"):
+    gnoto_verify = importlib.reload(gnoto_verify)
 
 _STALE_MODULES = []
-if not hasattr(opus_confirm, "DIVERGENT_MIN_ID"):
-    _STALE_MODULES.append("opus_confirm.py (old tBLASTn classifier: 35% identity counted as a hit; replace with 1.6.3)")
-if not hasattr(opus_confirm, "SPLIT_MIN_HSP_COV"):
-    _STALE_MODULES.append("opus_confirm.py (missing 1.6.2 SPLIT_ORF qcovhsp frameshift filter; replace with 1.6.3)")
-if not hasattr(opus_export, "build_organism_zip"):
-    _STALE_MODULES.append("opus_export.py (missing build_organism_zip)")
-if getattr(be, "OPUS_VERSION", "") != "1.6.3":
-    _STALE_MODULES.append(f"bio_engine.py (loaded {getattr(be, 'OPUS_VERSION', 'unknown')}, expected 1.6.3)")
-if not hasattr(opus_export, "build_batch_zip"):
-    _STALE_MODULES.append("opus_export.py (missing build_batch_zip — fallback active)")
-if not hasattr(opus_verify, "verify_concordance"):
-    _STALE_MODULES.append("opus_verify.py (missing verify_concordance)")
+if not hasattr(gnoto_confirm, "DIVERGENT_MIN_HSP_COV"):
+    _STALE_MODULES.append("gnoto_confirm.py (missing 2.0.0 single-HSP DIVERGENT filter)")
+if not hasattr(gnoto_confirm, "CONTIG_EDGE_BP"):
+    _STALE_MODULES.append("gnoto_confirm.py (missing 2.0.0 CONTIG_BREAK edge-aware filter)")
+if not hasattr(gnoto_export, "build_tblastn_filter_csv"):
+    _STALE_MODULES.append("gnoto_export.py (missing build_tblastn_filter_csv)")
+if not hasattr(gnoto_export, "build_organism_zip"):
+    _STALE_MODULES.append("gnoto_export.py (missing build_organism_zip)")
+if getattr(be, "GNOTO_VERSION", "") != "2.0.0":
+    _STALE_MODULES.append(f"bio_engine.py (loaded {getattr(be, 'GNOTO_VERSION', 'unknown')}, expected 2.0.0)")
+if not hasattr(gnoto_export, "build_batch_zip"):
+    _STALE_MODULES.append("gnoto_export.py (missing build_batch_zip — fallback active)")
+if not hasattr(gnoto_verify, "verify_concordance"):
+    _STALE_MODULES.append("gnoto_verify.py (missing verify_concordance)")
 
 
 def _safe_fetch_kegg_orthologs(loci, max_count: int = 3, max_len: int = 4000, diverse: bool = True):
@@ -47,7 +48,7 @@ def _safe_fetch_kegg_orthologs(loci, max_count: int = 3, max_len: int = 4000, di
 
 
 def _fallback_build_batch_zip(results: list, version: str, stamp: str) -> bytes:
-    """Exact 1.5.0 batch ZIP builder used automatically if an older opus_export.py is still on disk."""
+    """Exact 1.5.0 batch ZIP builder used automatically if an older gnoto_export.py is still on disk."""
     def _slug(text: str) -> str:
         return re.sub(r"[^a-z0-9]+", "-", (text or "organism").lower()).strip("-")[:40] or "organism"
 
@@ -85,7 +86,7 @@ def _fallback_build_batch_zip(results: list, version: str, stamp: str) -> bytes:
         mat_df = mat[cols].fillna("n/a").reset_index()
 
     lines = [
-        f"# OPUS {version} - all-organism scan", f"- Generated: {stamp}",
+        f"# Gnoto {version} - all-organism scan", f"- Generated: {stamp}",
         "- Each organism ran the complete search (all tabs) followed by the online UniProt + KEGG cross-check.",
         "- PASS = no contradiction found by an independent check; it is not experimental proof.", "",
         "| Organism | FAIL | WARN | PASS | INFO | SKIP | Online cross-check | Note |",
@@ -104,12 +105,12 @@ def _fallback_build_batch_zip(results: list, version: str, stamp: str) -> bytes:
         )
     lines += [
         "", "Files: `01_cross_organism_KO_matrix.csv` (read this first), `02_cross_organism_KO_long.csv`, "
-        "and one folder per organism with dossier, KO table, closed-loop JSON and sequences.",
+        "and one folder per organism with dossier, KO table, tBLASTn results, filter report, closed-loop JSON and sequences.",
         "", "Read FAIL rows first, then WARN rows, in each organism's dossier (section 0).",
     ]
     summary_md = "\n".join(lines) + "\n"
 
-    root = f"OPUS_v{version}_AllOrganisms_{stamp[:10]}"
+    root = f"Gnoto_v{version}_AllOrganisms_{stamp[:10]}"
     buf = io.BytesIO()
     with zipfile.ZipFile(buf, "w", zipfile.ZIP_DEFLATED) as z:
         z.writestr(f"{root}/00_SUMMARY.md", summary_md)
@@ -134,7 +135,7 @@ def _fallback_build_batch_zip(results: list, version: str, stamp: str) -> bytes:
 
 
 def _safe_build_batch_zip(results: list, version: str, stamp: str) -> bytes:
-    fn = getattr(opus_export, "build_batch_zip", None)
+    fn = getattr(gnoto_export, "build_batch_zip", None)
     if callable(fn):
         return fn(results, version, stamp)
     return _fallback_build_batch_zip(results, version, stamp)
@@ -143,7 +144,7 @@ def _safe_build_batch_zip(results: list, version: str, stamp: str) -> bytes:
 # PAGE CONFIG (ZERO EMOJIS)
 # ------------------------------------------------------------------------------
 st.set_page_config(
-    page_title=f"OPUS {be.OPUS_VERSION} — Organism Profiling & Unified Sequence System",
+    page_title=f"Gnoto {be.GNOTO_VERSION} — Genome-Confirmed Ortholog & Pathway Verification Workbench",
     layout="wide",
     initial_sidebar_state="expanded",
 )
@@ -166,7 +167,7 @@ html, body {
     color: #0f172a;
 }
 
-h1, h2, h3, h4, h5, .opus-title, .metric-label, .metric-value,
+h1, h2, h3, h4, h5, .gnoto-title, .metric-label, .metric-value,
 .stTabs [data-baseweb="tab"], div.stButton > button, div.stDownloadButton > button {
     font-family: 'Chakra Petch', sans-serif !important;
 }
@@ -210,7 +211,7 @@ section[data-testid="stSidebar"] > div:first-child {
 }
 
 /* Unified GPU-Animated Background (Zero Iframe, Zero Reruns/Hangs) */
-#opus-bg-layer {
+#gnoto-bg-layer {
     position: fixed;
     inset: 0;
     z-index: 0;
@@ -218,34 +219,34 @@ section[data-testid="stSidebar"] > div:first-child {
     overflow: hidden;
     opacity: 0.42;
 }
-#opus-bg-layer svg {
+#gnoto-bg-layer svg {
     width: 100vw;
     height: 100vh;
 }
-@keyframes opusDashFlow {
+@keyframes gnotoDashFlow {
     from { stroke-dashoffset: 120; }
     to { stroke-dashoffset: 0; }
 }
-@keyframes opusPulse {
+@keyframes gnotoPulse {
     0%, 100% { opacity: 0.25; transform: scale(0.96); }
     50% { opacity: 0.72; transform: scale(1.06); }
 }
-@keyframes opusScan {
+@keyframes gnotoScan {
     0% { transform: translateX(0px); }
     50% { transform: translateX(460px); }
     100% { transform: translateX(0px); }
 }
-@keyframes opusFloat {
+@keyframes gnotoFloat {
     0%, 100% { transform: translateY(0px); }
     50% { transform: translateY(-9px); }
 }
-.opus-flow { stroke-dasharray: 7 7; animation: opusDashFlow 7s linear infinite; }
-.opus-pulse { transform-box: fill-box; transform-origin: center; animation: opusPulse 4.5s ease-in-out infinite; }
-.opus-scan { animation: opusScan 14s ease-in-out infinite; }
-.opus-float { animation: opusFloat 6s ease-in-out infinite; }
+.gnoto-flow { stroke-dasharray: 7 7; animation: gnotoDashFlow 7s linear infinite; }
+.gnoto-pulse { transform-box: fill-box; transform-origin: center; animation: gnotoPulse 4.5s ease-in-out infinite; }
+.gnoto-scan { animation: gnotoScan 14s ease-in-out infinite; }
+.gnoto-float { animation: gnotoFloat 6s ease-in-out infinite; }
 
 /* Frosted Cleanroom Header */
-.opus-header {
+.gnoto-header {
     background: rgba(255, 255, 255, 0.80);
     backdrop-filter: blur(16px);
     -webkit-backdrop-filter: blur(16px);
@@ -258,7 +259,7 @@ section[data-testid="stSidebar"] > div:first-child {
     align-items: center;
     box-shadow: 0 8px 28px rgba(15, 23, 42, 0.06);
 }
-.opus-title {
+.gnoto-title {
     font-size: 1.9rem;
     font-weight: 700;
     letter-spacing: 0.8px;
@@ -266,12 +267,12 @@ section[data-testid="stSidebar"] > div:first-child {
     margin: 0;
     line-height: 1.1;
 }
-.opus-sub {
+.gnoto-sub {
     color: #475569;
     font-size: 0.86rem;
     margin-top: 4px;
 }
-.opus-pill {
+.gnoto-pill {
     background: rgba(241, 245, 249, 0.92);
     border: 1px solid rgba(148, 163, 184, 0.45);
     color: #1e293b;
@@ -390,30 +391,30 @@ div[data-testid="stDataFrame"], div[data-testid="stExpander"] {
 st.markdown(CLEANROOM_CSS, unsafe_allow_html=True)
 
 UNIFIED_BG_SVG = (
-    '<div id="opus-bg-layer"><svg viewBox="0 0 1440 820" preserveAspectRatio="xMidYMid slice" xmlns="http://www.w3.org/2000/svg">'
+    '<div id="gnoto-bg-layer"><svg viewBox="0 0 1440 820" preserveAspectRatio="xMidYMid slice" xmlns="http://www.w3.org/2000/svg">'
     '<g stroke="#2563eb" stroke-width="1.8" fill="none">'
-    '<path class="opus-flow" d="M120 190 L290 140 L470 210 L650 150"/>'
-    '<path class="opus-flow" d="M140 310 L320 270 L470 210"/>'
-    '<path class="opus-flow" d="M180 430 L360 360 L540 300 L650 150"/>'
+    '<path class="gnoto-flow" d="M120 190 L290 140 L470 210 L650 150"/>'
+    '<path class="gnoto-flow" d="M140 310 L320 270 L470 210"/>'
+    '<path class="gnoto-flow" d="M180 430 L360 360 L540 300 L650 150"/>'
     '</g>'
     '<g fill="#ffffff" stroke="#1d4ed8" stroke-width="2">'
-    '<circle class="opus-pulse" cx="120" cy="190" r="8"/><circle cx="290" cy="140" r="7"/>'
-    '<circle class="opus-pulse" cx="140" cy="310" r="8"/><circle cx="320" cy="270" r="7"/>'
-    '<circle class="opus-pulse" cx="180" cy="430" r="8"/><circle cx="470" cy="210" r="9"/>'
-    '<circle class="opus-pulse" cx="650" cy="150" r="10"/>'
+    '<circle class="gnoto-pulse" cx="120" cy="190" r="8"/><circle cx="290" cy="140" r="7"/>'
+    '<circle class="gnoto-pulse" cx="140" cy="310" r="8"/><circle cx="320" cy="270" r="7"/>'
+    '<circle class="gnoto-pulse" cx="180" cy="430" r="8"/><circle cx="470" cy="210" r="9"/>'
+    '<circle class="gnoto-pulse" cx="650" cy="150" r="10"/>'
     '</g>'
     '<g font-family="JetBrains Mono, monospace" font-size="11" fill="#1e3a8a" opacity="0.72">'
     '<text x="134" y="185">Fumarate / dctA</text><text x="154" y="305">Pyruvate / aceE</text>'
     '<text x="194" y="425">L-Alanine / dadX-A</text><text x="484" y="206">TCA Flux</text>'
     '</g>'
-    '<g class="opus-float" transform="translate(960,175)">'
+    '<g class="gnoto-float" transform="translate(960,175)">'
     '<ellipse cx="70" cy="70" rx="58" ry="38" fill="rgba(219,234,254,0.55)" stroke="#1d4ed8" stroke-width="2.2"/>'
     '<ellipse cx="70" cy="116" rx="44" ry="26" fill="rgba(186,230,253,0.55)" stroke="#0284c7" stroke-width="2"/>'
-    '<path class="opus-flow" d="M-20 112 Q70 96 185 112" fill="none" stroke="#0284c7" stroke-width="2.4"/>'
+    '<path class="gnoto-flow" d="M-20 112 Q70 96 185 112" fill="none" stroke="#0284c7" stroke-width="2.4"/>'
     '<text x="20" y="168" font-family="JetBrains Mono, monospace" font-size="12" fill="#1e3a8a">100S/hpf -> hflX -> 70S Active</text>'
     '</g>'
     '<g transform="translate(210,610)" font-family="JetBrains Mono, monospace" font-size="13" fill="#1d4ed8" opacity="0.62">'
-    '<rect class="opus-scan" x="0" y="-22" width="170" height="92" rx="6" fill="rgba(219,234,254,0.45)" stroke="#1d4ed8" stroke-width="1.6"/>'
+    '<rect class="gnoto-scan" x="0" y="-22" width="170" height="92" rx="6" fill="rgba(219,234,254,0.45)" stroke="#1d4ed8" stroke-width="1.6"/>'
     '<text x="12" y="0">ATGCGCTACCCGATTCCCGAGCTGACCGTACGTTGGCAATCGATGCTAGCCGATTCGGAACCTGATCGTACG</text>'
     '<text x="12" y="24">ATGCGCTACCCGATTCCGGAGCTGACCGTACGTTGGCAATCAATGCTAGCCGATTCGGAACCTGATCGTACG</text>'
     '<text x="12" y="48">ATGCGCTACCCGAATCCCGAGCTGACCGTACGTTGGCGATCGATGCTAGCCGATTCGGAACCTGATCGTACG</text>'
@@ -426,7 +427,7 @@ UNIFIED_BG_SVG = (
 # ------------------------------------------------------------------------------
 # st.cache_data keys on the arguments and the wrapper's own source, NOT on the code it calls.
 # Before 1.3.6 an upgraded OPUS kept serving results fetched by the OLD code for up to an hour.
-# Every cached call now carries be.OPUS_VERSION as an argument, so a new version always refetches.
+# Every cached call now carries be.GNOTO_VERSION as an argument, so a new version always refetches.
 @st.cache_data(ttl=3600, show_spinner=False)
 def _c_resolve_org(org: str, email: str, ver: str):
     return be.resolve_organism_name(org, email=email)
@@ -463,31 +464,31 @@ def _c_phage_scan(acc: str, email: str, ver: str):
 
 
 def cached_resolve_org(org, email):
-    return _c_resolve_org(org, email, be.OPUS_VERSION)
+    return _c_resolve_org(org, email, be.GNOTO_VERSION)
 
 
 def cached_ncbi_summary(org, email):
-    return _c_ncbi_summary(org, email, be.OPUS_VERSION)
+    return _c_ncbi_summary(org, email, be.GNOTO_VERSION)
 
 
 def cached_bacdive(org):
-    return _c_bacdive(org, be.OPUS_VERSION)
+    return _c_bacdive(org, be.GNOTO_VERSION)
 
 
 def cached_kegg_pathways(org):
-    return _c_kegg_pathways(org, be.OPUS_VERSION)
+    return _c_kegg_pathways(org, be.GNOTO_VERSION)
 
 
 def cached_wake_conservation(org):
-    return _c_wake_conservation(org, be.OPUS_VERSION)
+    return _c_wake_conservation(org, be.GNOTO_VERSION)
 
 
 def cached_phage_search(host, email):
-    return _c_phage_search(host, email, be.OPUS_VERSION)
+    return _c_phage_search(host, email, be.GNOTO_VERSION)
 
 
 def cached_phage_scan(acc, email):
-    return _c_phage_scan(acc, email, be.OPUS_VERSION)
+    return _c_phage_scan(acc, email, be.GNOTO_VERSION)
 
 
 # ------------------------------------------------------------------------------
@@ -539,7 +540,7 @@ for k, v in defaults.items():
         st.session_state[k] = v
 if st.session_state["batch_zip"] is None:
     try:
-        with open("/tmp/opus_last_batch.zip", "rb") as _zf:
+        with open("/tmp/gnoto_last_batch.zip", "rb") as _zf:
             st.session_state["batch_zip"] = _zf.read()
     except Exception:
         pass
@@ -571,9 +572,9 @@ def reset_organism_outputs(new_org: str):
 
 
 def run_complete_pipeline(raw_org: str):
-    """One-click end-to-end search across ALL 5 OPUS modules for ANY organism."""
+    """One-click end-to-end search across ALL 5 Gnoto modules for ANY organism."""
     email = st.session_state["ncbi_email"]
-    with st.status(f"Running complete OPUS {be.OPUS_VERSION} pipeline for '{raw_org}'...", expanded=True) as status:
+    with st.status(f"Running complete Gnoto {be.GNOTO_VERSION} pipeline for '{raw_org}'...", expanded=True) as status:
         st.write("Step 1/6 — Resolving canonical scientific name via NCBI Taxonomy...")
         resolved_org = cached_resolve_org(raw_org, email)
         if not resolved_org:
@@ -685,7 +686,7 @@ def run_complete_pipeline(raw_org: str):
             f"Complete search finished for {resolved_org} at {be.utc_now_str()} — "
             f"KEGG Genomes: {tot} | Phages Found: {len(pdf_phages)} | Primer Target: {chosen_locus or 'Fusion DNA'}"
         )
-        status.update(label=f"Complete OPUS search finished for {resolved_org}!", state="complete", expanded=False)
+        status.update(label=f"Complete Gnoto search finished for {resolved_org}!", state="complete", expanded=False)
 
 
 # ------------------------------------------------------------------------------
@@ -694,7 +695,7 @@ def run_complete_pipeline(raw_org: str):
 def current_verification() -> "pd.DataFrame":
     """Offline checks + (if the user ran them) the cached online cross-check, over the live session state."""
     st_ = st.session_state
-    df = opus_verify.run_offline({
+    df = gnoto_verify.run_offline({
         "atlas_ncbi": st_["atlas_ncbi"], "atlas_bacdive": st_["atlas_bacdive"],
         "wake_df": st_["wake_df"], "wake_total_strains": st_["wake_total_strains"],
         "phage_scan": st_["phage_scan"], "align_pairs": st_["align_pairs"], "align_matrix": st_["align_matrix"],
@@ -703,21 +704,21 @@ def current_verification() -> "pd.DataFrame":
     online = st_.get("verify_online_df")
     if online is not None and not online.empty:
         df = pd.concat([df, online], ignore_index=True)
-        df = df.sort_values("Status", key=lambda c: c.map(opus_verify._ORDER), kind="stable").reset_index(drop=True)
+        df = df.sort_values("Status", key=lambda c: c.map(gnoto_verify._ORDER), kind="stable").reset_index(drop=True)
     return df
 
 
 def verification_markdown() -> str:
     df = current_verification()
-    md = opus_verify.to_markdown(df)
+    md = gnoto_verify.to_markdown(df)
     if st.session_state.get("verify_online_df") is None:
         md += "\n> Online UniProt/KEGG cross-check has not been run in this session (SKIP). Run it from the verification panel.\n"
     return md
 
 
-def build_gemini_dossier() -> str:
+def build_gnoto_dossier() -> str:
     lines = [
-        f"# OPUS {be.OPUS_VERSION} — Verified Provenance Research Dossier",
+        f"# Gnoto {be.GNOTO_VERSION} — Verified Provenance Research Dossier",
         f"- **Generated:** {be.utc_now_str()}",
         f"- **Active Organism Query:** {st.session_state['target_organism']}",
         "- **Evidence Standard:** Every output below is tagged with its source record and evidence tier. Computational/database outputs require independent verification before thesis or publication use.",
@@ -756,7 +757,7 @@ def build_gemini_dossier() -> str:
 
     if not st.session_state["wake_df"].empty:
         worg = st.session_state["wake_organism"] or st.session_state["target_organism"]
-        cols_keep = [c for c in ["Organism", "Substrate_or_Axis", "Gene", "Example_Locus", "Locus_Choice_Basis", "KO_ID", "Strains", "Conservation_%", "Alt_Route", "Alt_Route_Strains", "Biological_Role", "Status", "tBLASTn_Checked", "tBLASTn_Rescued", "tBLASTn_Split_ORF", "tBLASTn_Divergent"] if c in st.session_state["wake_df"].columns]
+        cols_keep = [c for c in ["Organism", "Substrate_or_Axis", "Gene", "Example_Locus", "Locus_Choice_Basis", "KO_ID", "Strains", "Conservation_%", "Alt_Route", "Alt_Route_Strains", "Biological_Role", "Status", "tBLASTn_Checked", "tBLASTn_Rescued", "tBLASTn_Split_ORF", "tBLASTn_Contig_Break", "tBLASTn_Divergent", "tBLASTn_Bucket"] if c in st.session_state["wake_df"].columns]
         lines += [
             f"## 2. Wake-and-Lyse KEGG Ortholog (KO) Presence — {worg} (`{st.session_state['wake_total_strains']}` Complete Genomes in KEGG)",
             "> **Scope Note:** Measures universal KEGG KO presence across complete genomes in KEGG only—does NOT prove universal substrate utilization or physiological awakening in unsequenced clinical MDR isolates.",
@@ -765,12 +766,18 @@ def build_gemini_dossier() -> str:
         ]
 
     if st.session_state.get("confirm_df") is not None and not st.session_state["confirm_df"].empty:
+        _cdf_md = st.session_state["confirm_df"]
         lines += [
-            "## 2b. tBLASTn Confirmation of Variable KOs (per genome)",
-            "> HIT = intact single-frame (>=70% ID, >=85% best-HSP coverage) match (probable annotation gap). SPLIT_ORF = >=70% ID & >=80% total cov but <85% single-HSP cov (probable frameshift/pseudogene, not rescued). DIVERGENT = 35-70% ID "
-            "(probably a paralog, not counted). The `control` row is a genome that HAS the KO; if it does not hit, the run is not trustworthy. "
-            "A hit shows the sequence is present, not that it is expressed or functional.",
-            be.df_to_md(st.session_state["confirm_df"]),
+            "## 2b. tBLASTn Confirmation & Filter Results (per genome)",
+            "> **Interpretation:** `INTACT_SHORT_ORF` (<100 aa, E<=1e-3) & `INTACT_STANDARD_ORF` (>=100 aa) = intact single-frame match (>=70% ID, >=85% best-HSP cov; rescued). "
+            "`CONTIG_BREAK` = >=70% ID, <85% best-HSP cov within <=75 bp of a contig edge (assembly break, not rescued). "
+            "`SPLIT_ORF` = >=70% ID, >=80% `qcovs`, <85% best-HSP cov (probable frameshift/indel/pseudogene, not rescued). "
+            "`DIVERGENT` = 35-70% ID, single-HSP `qcovhsp >= 35%`, E<=1e-3 (probable paralog, not rescued). "
+            "A hit shows sequence presence, not expression or function.",
+            "",
+            gnoto_confirm.filter_summary_markdown(_cdf_md),
+            "#### Per-Genome tBLASTn Calls & Filter Audit",
+            be.df_to_md(_cdf_md),
             "",
         ]
 
@@ -847,10 +854,10 @@ def collect_fasta() -> str:
 def run_confirmation_current(scope: str, max_genomes: int, genes=None, progress=None):
     """tBLASTn confirmation for the organism currently in the session; stores results and annotates the KO table."""
     wdf = st.session_state["wake_df"]
-    cdf = opus_confirm.confirm_variable_kos(wdf, scope=scope, max_genomes=int(max_genomes), genes=genes or None, progress=progress)
+    cdf = gnoto_confirm.confirm_variable_kos(wdf, scope=scope, max_genomes=int(max_genomes), genes=genes or None, progress=progress)
     if not cdf.empty:
         st.session_state["confirm_df"] = cdf
-        st.session_state["wake_df"] = opus_confirm.apply_confirmation(wdf, cdf)
+        st.session_state["wake_df"] = gnoto_confirm.apply_confirmation(wdf, cdf)
     return cdf
 
 
@@ -866,25 +873,26 @@ def snapshot_current_run(label: str, online_ran: bool, confirm_status: str = "no
     if not st_["phage_scan"]:
         notes.append("no phage scanned")
     try:
-        json_text = _j.dumps(opus_export.build_round(st_), indent=2)
+        json_text = _j.dumps(gnoto_export.build_round(st_), indent=2)
     except Exception as e:
         json_text = None
         notes.append(f"closed-loop JSON skipped ({e})")
     return {
         "label": label, "organism": st_["target_organism"], "counts": vdf["Status"].value_counts().to_dict(),
-        "online_ran": online_ran, "confirm_status": confirm_status, "notes": notes, "dossier_md": build_gemini_dossier(),
+        "online_ran": online_ran, "confirm_status": confirm_status, "notes": notes, "dossier_md": build_gnoto_dossier(),
         "tblastn_csv": (st_["confirm_df"].to_csv(index=False) if st_.get("confirm_df") is not None and not st_["confirm_df"].empty else ""),
+        "tblastn_filter_csv": (gnoto_export.build_tblastn_filter_csv(st_["confirm_df"]) if st_.get("confirm_df") is not None and not st_["confirm_df"].empty else ""),
         "table_csv": wdf.to_csv(index=False) if wdf is not None and not wdf.empty else "",
         "json_text": json_text, "fasta": collect_fasta(), "wake_df": wdf.copy() if wdf is not None else pd.DataFrame(),
     }
 
 
-_BATCH_ZIP_CACHE = "/tmp/opus_last_batch.zip"
+_BATCH_ZIP_CACHE = "/tmp/gnoto_last_batch.zip"
 
 
 def _persist_batch_progress(results: list):
     """Save batch results + ZIP incrementally after every organism so an early click or reconnect never loses data."""
-    zip_bytes = _safe_build_batch_zip(results, be.OPUS_VERSION, be.utc_now_str())
+    zip_bytes = _safe_build_batch_zip(results, be.GNOTO_VERSION, be.utc_now_str())
     st.session_state["batch_results"] = list(results)
     st.session_state["batch_zip"] = zip_bytes
     try:
@@ -910,7 +918,7 @@ def run_batch_scan(presets: list):
                 raise RuntimeError("search returned no data (name not resolved or databases unreachable)")
             bar.progress((i + 0.65) / len(presets), text=f"[{i + 1}/{len(presets)}] {full}: online UniProt + KEGG cross-check...")
             try:
-                on = opus_verify.run_online(
+                on = gnoto_verify.run_online(
                     st.session_state["wake_df"],
                     taxon=str((st.session_state.get("atlas_ncbi") or {}).get("tax_id") or ""),
                 )
@@ -919,9 +927,9 @@ def run_batch_scan(presets: list):
             st.session_state["verify_online_df"] = on if not on.empty else None
             confirm_status = "not requested"
             if st.session_state.get("batch_confirm", True):
-                if not opus_confirm.blast_available():
+                if not gnoto_confirm.blast_available():
                     confirm_status = "skipped: BLAST+ (tblastn) not installed"
-                elif opus_confirm.select_targets(st.session_state["wake_df"], "all_missing").empty:
+                elif gnoto_confirm.select_targets(st.session_state["wake_df"], "all_missing").empty:
                     confirm_status = "nothing to confirm (no variable KOs)"
                 else:
                     bar.progress((i + 0.8) / len(presets), text=f"[{i + 1}/{len(presets)}] {full}: tBLASTn confirmation (downloads genomes, slow)...")
@@ -984,10 +992,10 @@ with st.sidebar:
     st.divider()
     st.markdown("### AUTO-VERIFICATION")
     _vdf = current_verification()
-    st.caption(opus_verify.summarize(_vdf))
+    st.caption(gnoto_verify.summarize(_vdf))
     if st.button("RUN ONLINE CROSS-CHECK (UniProt + KEGG)", use_container_width=True):
         with st.spinner("Cross-checking KO loci against KEGG records and UniProt..."):
-            _on = opus_verify.run_online(
+            _on = gnoto_verify.run_online(
                 st.session_state["wake_df"],
                 taxon=str((st.session_state.get("atlas_ncbi") or {}).get("tax_id") or ""),
             )
@@ -996,23 +1004,23 @@ with st.sidebar:
         else:
             st.session_state["verify_online_df"] = _on
             _vdf = current_verification()
-            st.caption(opus_verify.summarize(_vdf))
+            st.caption(gnoto_verify.summarize(_vdf))
     st.markdown("##### tBLASTn CONFIRMATION OF VARIABLE KOs")
     st.caption(
         "Searches the raw DNA of every KEGG genome that lacks a KO, using a protein from a genome that has it, so a gene "
         "that was never annotated (typical for very short ORFs such as rmf) is not mistaken for a deletion. "
-        "Counts a genome as rescued only for a near-identical (>=70%) full-length hit; 35-70% is reported as DIVERGENT (probably a paralog). Needs BLAST+ (tblastn) on this machine; downloads one genome per strain, so it is slow."
+        "Counts a genome as rescued only for an intact single-frame hit (>=70% ID, >=85% best-HSP cov; short ORFs <100 aa also require E<=1e-3). Flags CONTIG_BREAK (<=75 bp from contig edge) and SPLIT_ORF (<85% best-HSP cov). DIVERGENT uses single-HSP qcovhsp>=35% and E<=1e-3 (no qcovs summing). Needs BLAST+ (tblastn)."
     )
     _cc1, _cc2, _cc3 = st.columns([1.2, 1, 1])
     _scope = _cc1.selectbox("KOs to check", ["variable", "all_missing"], index=1,
-                            help="'variable' = present in some genomes only. 'all_missing' (default since 1.6.3) also checks KOs absent from every genome, using a donor protein from another species.")
+                            help="'variable' = present in some genomes only. 'all_missing' (default since OPUS 1.6.3 / Gnoto 2.0.0) also checks KOs absent from every genome, using a donor protein from another species.")
     _maxg = _cc2.number_input("Max missing genomes per KO", min_value=1, max_value=60, value=60, step=1)
     _wdf_now = st.session_state["wake_df"]
-    _targets = opus_confirm.select_targets(_wdf_now, _scope)
+    _targets = gnoto_confirm.select_targets(_wdf_now, _scope)
     _gene_pick = _cc3.multiselect("Genes (blank = all)", list(_targets["Gene"]) if len(_targets) else [])
     if st.button("CONFIRM BY tBLASTn", use_container_width=True, disabled=_wdf_now.empty or _targets.empty):
-        if not opus_confirm.blast_available():
-            st.error("tblastn was not found. Install NCBI BLAST+ (apt: ncbi-blast+, conda: blast) and restart OPUS.")
+        if not gnoto_confirm.blast_available():
+            st.error("tblastn was not found. Install NCBI BLAST+ (apt: ncbi-blast+, conda: blast) and restart Gnoto.")
         else:
             _bar = st.progress(0.0, text="Starting...")
             def _prog(msg, i, n):
@@ -1024,48 +1032,72 @@ with st.sidebar:
                 st.warning("Nothing to confirm for this selection.")
             else:
                 _vdf = current_verification()
-                st.caption(opus_verify.summarize(_vdf))
-    if st.session_state.get("confirm_df") is not None:
-        with st.expander("tBLASTn results (per genome)"):
-            st.dataframe(st.session_state["confirm_df"], use_container_width=True, hide_index=True)
-            st.download_button("DOWNLOAD tBLASTn RESULTS (.CSV)", data=st.session_state["confirm_df"].to_csv(index=False),
-                               file_name=f"OPUS_tBLASTn_{datetime.date.today()}.csv", mime="text/csv")
+                st.caption(gnoto_verify.summarize(_vdf))
+    if st.session_state.get("confirm_df") is not None and not st.session_state["confirm_df"].empty:
+        _cdf_sb = st.session_state["confirm_df"]
+        _frep_sb = gnoto_confirm.build_filter_report_df(_cdf_sb)
+        with st.expander("tBLASTn results & filter audit (per genome)"):
+            st.dataframe(_frep_sb, use_container_width=True, hide_index=True)
+            st.download_button("DOWNLOAD tBLASTn RESULTS (.CSV)", data=_cdf_sb.to_csv(index=False),
+                               file_name=f"Gnoto_tBLASTn_{datetime.date.today()}.csv", mime="text/csv")
+            st.download_button("DOWNLOAD tBLASTn FILTER REPORT (.CSV)", data=_frep_sb.to_csv(index=False),
+                               file_name=f"Gnoto_tBLASTn_FilterReport_{datetime.date.today()}.csv", mime="text/csv")
     with st.expander("Show verification checks"):
         st.dataframe(_vdf, use_container_width=True, hide_index=True)
 
     st.divider()
     st.markdown("### EXPORT WORKFLOW")
-    dossier_md = build_gemini_dossier()
+    dossier_md = build_gnoto_dossier()
 
     if st.session_state.get("batch_zip"):
         st.download_button(
             "DOWNLOAD ALL ORGANISMS (.ZIP)",
             data=st.session_state["batch_zip"],
-            file_name=f"OPUS_v{be.OPUS_VERSION}_AllOrganisms_{datetime.date.today()}.zip",
+            file_name=f"Gnoto_v{be.GNOTO_VERSION}_AllOrganisms_{datetime.date.today()}.zip",
             mime="application/zip",
             use_container_width=True,
-            help="Every preset organism: dossier, KO table, closed-loop JSON, sequences, plus a cross-organism KO matrix and a summary.",
+            help="Every preset organism: dossier (with tBLASTn filter results), KO table, tBLASTn results, tBLASTn filter report, closed-loop JSON, sequences, plus cross-organism summaries.",
         )
 
     _cdf_now = st.session_state.get("confirm_df")
     _wdf_exp = st.session_state["wake_df"]
+    _json_for_zip = ""
+    try:
+        import json as _json_zip
+        _json_for_zip = _json_zip.dumps(gnoto_export.build_round(st.session_state), indent=2)
+    except Exception:
+        _json_for_zip = ""
+    _tb_csv_now = _cdf_now.to_csv(index=False) if _cdf_now is not None and not _cdf_now.empty else ""
+    _tb_flt_now = gnoto_export.build_tblastn_filter_csv(_cdf_now) if _cdf_now is not None and not _cdf_now.empty else ""
     st.download_button(
-        "DOWNLOAD DOSSIER + tBLASTn (.ZIP)",
-        data=opus_export.build_organism_zip(
-            st.session_state["target_organism"], be.OPUS_VERSION, be.utc_now_str(), dossier_md,
+        "DOWNLOAD DOSSIER + tBLASTn + FILTER (.ZIP)",
+        data=gnoto_export.build_organism_zip(
+            st.session_state["target_organism"], be.GNOTO_VERSION, be.utc_now_str(), dossier_md,
             ko_csv=_wdf_exp.to_csv(index=False) if not _wdf_exp.empty else "",
-            tblastn_csv=_cdf_now.to_csv(index=False) if _cdf_now is not None and not _cdf_now.empty else "",
+            tblastn_csv=_tb_csv_now,
+            tblastn_filter_csv=_tb_flt_now,
+            json_text=_json_for_zip,
             fasta=collect_fasta()),
-        file_name=f"OPUS_v{be.OPUS_VERSION}_{re.sub(r'[^a-z0-9]+', '-', st.session_state['target_organism'].lower()).strip('-')}_{datetime.date.today()}.zip",
+        file_name=f"Gnoto_v{be.GNOTO_VERSION}_{re.sub(r'[^a-z0-9]+', '-', st.session_state['target_organism'].lower()).strip('-')}_{datetime.date.today()}.zip",
         mime="application/zip",
         use_container_width=True,
-        help="One file: dossier (.md), KO table (.csv), tBLASTn per-genome results (.csv) and sequences (.fasta).",
+        help="One file: dossier (.md, with tBLASTn filter results in Section 2b), KO table (.csv), tBLASTn results (.csv), "
+             "tBLASTn filter report (.csv), closed-loop JSON (.json), and sequences (.fasta).",
     )
+    if _cdf_now is not None and not _cdf_now.empty:
+        st.download_button(
+            "DOWNLOAD tBLASTn FILTER REPORT (.CSV)",
+            data=_tb_flt_now.encode("utf-8"),
+            file_name=f"Gnoto_v{be.GNOTO_VERSION}_tBLASTn_FilterReport_{datetime.date.today()}.csv",
+            mime="text/csv",
+            use_container_width=True,
+            key="export_filter_report_btn",
+        )
 
     st.download_button(
         "DOWNLOAD DOSSIER (.MD)",
         data=dossier_md.encode("utf-8"),
-        file_name=f"OPUS_v{be.OPUS_VERSION}_Dossier_{datetime.date.today()}.md",
+        file_name=f"Gnoto_v{be.GNOTO_VERSION}_Dossier_{datetime.date.today()}.md",
         mime="text/markdown",
         use_container_width=True,
     )
@@ -1077,12 +1109,12 @@ with st.sidebar:
         if st.session_state["phage_scan"] and not st.session_state["phage_scan"]["flagged_df"].empty
         else st.session_state["primer_df"].to_csv(index=False)
         if not st.session_state["primer_df"].empty
-        else "Module,Status\nOPUS,Run any tab to populate CSV\n"
+        else "Module,Status\nGnoto,Run any tab to populate CSV\n"
     )
     st.download_button(
         "DOWNLOAD TABLE (.CSV)",
         data=csv_export.encode("utf-8"),
-        file_name=f"OPUS_Data_{datetime.date.today()}.csv",
+        file_name=f"Gnoto_Data_{datetime.date.today()}.csv",
         mime="text/csv",
         use_container_width=True,
     )
@@ -1091,22 +1123,22 @@ with st.sidebar:
 
     st.download_button(
         "EXPORT SEQUENCES (.FASTA)",
-        data=(_fasta_txt if _fasta_txt else ">OPUS_Empty\n").encode("utf-8"),
-        file_name=f"OPUS_Sequences_{datetime.date.today()}.fasta",
+        data=(_fasta_txt if _fasta_txt else ">Gnoto_Empty\n").encode("utf-8"),
+        file_name=f"Gnoto_Sequences_{datetime.date.today()}.fasta",
         mime="text/plain",
         use_container_width=True,
     )
 
     try:
-        _loop_doc = opus_export.build_round(st.session_state)
+        _loop_doc = gnoto_export.build_round(st.session_state)
         import json as _json
         st.download_button(
             "DOWNLOAD CLOSED-LOOP (.JSON)",
             data=_json.dumps(_loop_doc, indent=2).encode("utf-8"),
-            file_name=f"OPUS_v{be.OPUS_VERSION}_closedloop_{datetime.date.today()}.json",
+            file_name=f"Gnoto_v{be.GNOTO_VERSION}_closedloop_{datetime.date.today()}.json",
             mime="application/json",
             use_container_width=True,
-            help="Schema 0.2 contract for the post-lab tool: reference isolate, KEGG KO profile, "
+            help="Schema 0.3 contract for the post-lab tool: reference isolate, KEGG KO profile, "
                  "KO-support priors, phage flags, and an empty experiment design.",
         )
     except ValueError:
@@ -1126,14 +1158,14 @@ if st.session_state["show_bg_anim"]:
 # ------------------------------------------------------------------------------
 st.markdown(
     f"""
-    <div class="opus-header">
+    <div class="gnoto-header">
         <div>
-            <div class="opus-title">OPUS {be.OPUS_VERSION}</div>
-            <div class="opus-sub">Organism Profiling &amp; Unified Sequence System &nbsp;|&nbsp; Universal Multi-Organism Workbench</div>
+            <div class="gnoto-title">Gnoto {be.GNOTO_VERSION}</div>
+            <div class="gnoto-sub">Genome-Confirmed Ortholog &amp; Pathway Verification Workbench &nbsp;|&nbsp; Formerly OPUS 1.6.3</div>
         </div>
         <div style="display:flex; gap:8px; align-items:center; flex-wrap:wrap;">
-            <span class="opus-pill">Active: {st.session_state['target_organism']}</span>
-            <span class="opus-pill">{datetime.date.today()}</span>
+            <span class="gnoto-pill">Active: {st.session_state['target_organism']}</span>
+            <span class="gnoto-pill">{datetime.date.today()}</span>
         </div>
     </div>
     """,
@@ -1168,7 +1200,7 @@ if st.session_state.get("batch_zip"):
     st.download_button(
         _label_zip,
         data=st.session_state["batch_zip"],
-        file_name=f"OPUS_v{be.OPUS_VERSION}_AllOrganisms_{datetime.date.today()}.zip",
+        file_name=f"Gnoto_v{be.GNOTO_VERSION}_AllOrganisms_{datetime.date.today()}.zip",
         mime="application/zip",
         type="primary",
         use_container_width=True,
@@ -1749,7 +1781,7 @@ with tab5:
         seq_id = ncbi_primer_acc.strip()
     else:
         default_dna = st.session_state["fusion_result"]["codon_opt_dna"] if st.session_state["fusion_result"] else ""
-        seq_id = pcol1.text_input("Target Name", value="OPUS_Custom_Target")
+        seq_id = pcol1.text_input("Target Name", value="Gnoto_Custom_Target")
         custom_dna = st.text_area("Paste DNA Template (>=120 bp)", value=default_dna, height=120)
 
     opt_tm = pcol2.number_input("Optimal Tm (C)", min_value=52.0, max_value=68.0, value=62.0, step=0.5)
@@ -1784,7 +1816,7 @@ with tab5:
 
 st.markdown(
     f'<div style="text-align:center; color:#475569; font-family:\'Chakra Petch\',sans-serif; font-size:0.76rem; letter-spacing:0.6px; margin-top:26px; text-transform:uppercase;">'
-    f'OPUS {be.OPUS_VERSION} &bull; Universal Multi-Organism Edition &bull; NCBI Datasets v2 &bull; Entrez GenBank &bull; BacDive v2 &bull; KEGG REST &bull; Primer3'
+    f'Gnoto {be.GNOTO_VERSION} &bull; Formerly OPUS 1.6.3 &bull; Multi-Organism Edition &bull; NCBI Datasets v2 &bull; Entrez GenBank &bull; BacDive v2 &bull; KEGG REST &bull; Primer3'
     f'</div>',
     unsafe_allow_html=True,
 )
