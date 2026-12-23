@@ -531,6 +531,7 @@ defaults = {
     "primer_template": "",
     "verify_online_df": None,
     "confirm_df": None,
+    "confirm_error": "",
     "batch_confirm": True,
     "batch_max_genomes": 60,
     "last_full_run_summary": "",
@@ -569,6 +570,7 @@ def reset_organism_outputs(new_org: str):
     st.session_state["primer_template"] = ""
     st.session_state["verify_online_df"] = None
     st.session_state["confirm_df"] = None
+    st.session_state["confirm_error"] = ""
 
 
 def run_complete_pipeline(raw_org: str, *, with_crosscheck: bool = False, with_tblastn: bool = False,
@@ -714,6 +716,7 @@ def run_complete_pipeline(raw_org: str, *, with_crosscheck: bool = False, with_t
         confirm_note = "not requested"
         if with_tblastn:
             n = 6 + int(with_crosscheck) + 1
+            st.session_state["confirm_error"] = ""
             targets = gnoto_confirm.select_targets(st.session_state["wake_df"], scope)
             if not gnoto_confirm.blast_available():
                 confirm_note = "skipped: BLAST+ (tblastn) not installed"
@@ -730,10 +733,12 @@ def run_complete_pipeline(raw_org: str, *, with_crosscheck: bool = False, with_t
                 try:
                     cdf = run_confirmation_current(
                         scope, max_genomes, genes=None,
-                        progress=lambda f, t="": prog.progress(min(max(f, 0.0), 1.0), text=t or "tBLASTn running..."),
+                        # confirm_variable_kos calls progress(msg, i, n) — same contract as the manual panel.
+                        progress=lambda msg, i, n: prog.progress(min(1.0, (i + 1) / max(n, 1)), text=msg),
                     )
                 except Exception as e:
                     cdf, confirm_note = pd.DataFrame(), f"failed ({e})"
+                    st.session_state["confirm_error"] = str(e)
                     st.write(f"tBLASTn failed, continuing: {e}")
                 finally:
                     prog.empty()
@@ -817,9 +822,15 @@ def _dossier_tblastn_section() -> list:
         have_blast = gnoto_confirm.blast_available()
     except Exception:
         pass
-    reason = ("BLAST+ (`tblastn`) is not installed or not on `PATH` in this environment."
-              if not have_blast else
-              "The confirmation step was not run in this session; start it from the tBLASTn panel.")
+    err = str(st.session_state.get("confirm_error", "") or "")
+    if err:
+        status, reason = "FAILED", (
+            f"tBLASTn started but raised an error, so no genome was confirmed: `{err}`. "
+            "This is a software fault, not a result: it says nothing about whether these genes are present.")
+    elif not have_blast:
+        status, reason = "NOT RUN", "BLAST+ (`tblastn`) is not installed or not on `PATH` in this environment."
+    else:
+        status, reason = "NOT RUN", "The confirmation step was not run in this session; start it from the tBLASTn panel."
 
     rows = []
     for _, r in targets.iterrows():
@@ -832,7 +843,7 @@ def _dossier_tblastn_section() -> list:
         })
 
     return head + [
-        f"- **Status:** `NOT RUN` — {reason}",
+        f"- **Status:** `{status}` — {reason}",
         "- **Consequence:** Every KO marked *variable* or *absent* in Section 2 is an **unconfirmed annotation call**. "
         "A KO missing from KEGG may be a true gene loss or an annotation gap, and the two cannot be told apart from "
         "the KO table alone. Short ORFs (<100 aa) are the ones annotation pipelines miss most often, so a short-ORF "

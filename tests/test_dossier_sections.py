@@ -74,6 +74,14 @@ class TestSection2bAlwaysPresent(unittest.TestCase):
     def test_empty_ko_table_still_renders_the_section(self):
         self.assertIn("## 2b.", render(confirm_df=None, wake_df=pd.DataFrame()))
 
+    def test_a_crash_is_reported_as_a_crash_not_as_not_run(self):
+        """A failed tBLASTn run left Section 2b claiming the step was never started."""
+        md = render(confirm_df=None, wake_df=wake(), confirm_error="takes from 1 to 2 positional arguments but 3 were given")
+        self.assertIn("FAILED", md)
+        self.assertIn("positional arguments", md)
+        self.assertIn("software fault, not a result", md)
+        self.assertNotIn("NOT RUN", md.split("## 2c.")[0])
+
 
 class TestSection2bCarriesTheAudit(unittest.TestCase):
     def setUp(self):
@@ -147,6 +155,13 @@ class TestOneClickRunsEverything(unittest.TestCase):
     """Press the real top-bar button with fake databases; cross-check and tBLASTn must both fire."""
 
     def _patches(self, blast_ok):
+        """Patch at the network/BLAST boundary, NOT at run_confirmation_current.
+
+        Stubbing run_confirmation_current hides the progress-callback contract: confirm_variable_kos
+        calls progress(msg, i, n) with three positional arguments, and a one-click wired to a
+        two-argument callback raised TypeError at runtime while this test still passed. Letting the
+        real confirmation run keeps that contract under test.
+        """
         from unittest import mock
         import bio_engine as be
         import gnoto_verify
@@ -156,9 +171,12 @@ class TestOneClickRunsEverything(unittest.TestCase):
         patches.append(mock.patch.object(gnoto_verify, "run_online", lambda wdf, taxon="": online))
         patches.append(mock.patch.object(gc, "blast_available", lambda: blast_ok))
         if blast_ok:
-            patches.append(mock.patch.object(
-                app, "run_confirmation_current",
-                lambda scope, max_genomes, genes=None, progress=None: confirm_df()))
+            hit = [{"sseqid": "contig_1", "sstart": 40100, "send": 40310, "slen": 6200000,
+                    "pident": 97.1, "qcov": 100.0, "qcovhsp": 100.0, "evalue": 2e-34, "bitscore": 131.0}]
+            # Applied after the harness patches, so this getter wins over its offline stub.
+            patches.append(mock.patch.object(be, "safe_get", staticmethod(getter)))
+            patches.append(mock.patch.object(gc, "fetch_assembly_fasta", lambda acc, dest: f"/fake/{acc}.fna"))
+            patches.append(mock.patch.object(gc, "run_tblastn", lambda q, s, runner=None: hit))
         return patches
 
     def _click(self, blast_ok):
