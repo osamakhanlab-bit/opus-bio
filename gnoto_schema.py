@@ -1,4 +1,4 @@
-"""Gnoto <-> post-lab closed-loop contract, schema 0.3 (formerly OPUS schema 0.2).
+"""Gnoto <-> post-lab closed-loop contract, schema 0.3 (supersedes schema 0.2).
 
 Priors exported by Gnoto are KO-support fractions (0-1) with a wide SD, NOT predicted log10
 gains: no wet-lab data exists yet to calibrate such numbers. The post-lab optimiser maps

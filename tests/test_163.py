@@ -1,4 +1,4 @@
-"""OPUS 1.6.3 regression tests (offline)."""
+"""Legacy-classifier regression tests (offline)."""
 import os, sys, unittest
 import pandas as pd
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))

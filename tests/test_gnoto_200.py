@@ -90,7 +90,7 @@ class TestGnoto200FilterRules(unittest.TestCase):
         self.assertEqual(abaa["bucket"], "DIVERGENT")
         self.assertEqual(abad["bucket"], "DIVERGENT")
         self.assertFalse(abaa["reclassified_vs_163"])
-        self.assertTrue(abad["reclassified_vs_163"])  # OPUS 1.6.3 miscalled abad WEAK_HIT
+        self.assertTrue(abad["reclassified_vs_163"])  # the legacy classifier miscalled abad WEAK_HIT
 
     def test_paeo_mtld_preserved_and_spyo_dada_12pct_rejected(self):
         paeo = gc.classify_hit_detail(self._hit(491, 6000000, 2563508, 2564152, 55.8, 94.0, 44.0, 3.0e-59))
@@ -119,7 +119,7 @@ class TestFilterReportDossierAndZip(unittest.TestCase):
         ])
         md = gc.filter_summary_markdown(cdf)
         self.assertIn("tBLASTn Filter Configuration & Results (Gnoto v2.0.0)", md)
-        self.assertIn("Rows Reclassified vs. OPUS 1.6.3", md)
+        self.assertIn("Rows Reclassified vs. the Legacy Classifier", md)
         self.assertIn("abaa", md)
 
         fcsv = gx.build_tblastn_filter_csv(cdf)
@@ -138,9 +138,9 @@ class TestFilterReportDossierAndZip(unittest.TestCase):
                              "tblastn_filter_report.csv", "closedloop.json", "sequences.fasta"):
                 self.assertTrue(any(n.endswith("/" + expected) for n in names), f"Missing {expected} in {names}")
             freport = pd.read_csv(io.StringIO(z.read([n for n in names if n.endswith("tblastn_filter_report.csv")][0]).decode()))
-            self.assertIn("Reclassified_vs_163", freport.columns)
+            self.assertIn("Reclassified_vs_Legacy", freport.columns)
             self.assertIn("Passed_Rescue", freport.columns)
-            self.assertTrue(bool(freport[freport["Kegg_Org"] == "abaa"]["Reclassified_vs_163"].iloc[0]))
+            self.assertTrue(bool(freport[freport["Kegg_Org"] == "abaa"]["Reclassified_vs_Legacy"].iloc[0]))
 
     def test_schema_03_tracks_contig_break_and_former_name(self):
         w = pd.DataFrame([{

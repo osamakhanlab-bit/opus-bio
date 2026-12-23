@@ -426,7 +426,7 @@ UNIFIED_BG_SVG = (
 # CACHED API WRAPPERS (1-HOUR TTL)
 # ------------------------------------------------------------------------------
 # st.cache_data keys on the arguments and the wrapper's own source, NOT on the code it calls.
-# Before 1.3.6 an upgraded OPUS kept serving results fetched by the OLD code for up to an hour.
+# Before 1.3.6 an upgraded build kept serving results fetched by the OLD code for up to an hour.
 # Every cached call now carries be.GNOTO_VERSION as an argument, so a new version always refetches.
 @st.cache_data(ttl=3600, show_spinner=False)
 def _c_resolve_org(org: str, email: str, ver: str):
@@ -571,11 +571,19 @@ def reset_organism_outputs(new_org: str):
     st.session_state["confirm_df"] = None
 
 
-def run_complete_pipeline(raw_org: str):
-    """One-click end-to-end search across ALL 5 Gnoto modules for ANY organism."""
+def run_complete_pipeline(raw_org: str, *, with_crosscheck: bool = False, with_tblastn: bool = False,
+                          scope: str = "all_missing", max_genomes: int = gnoto_confirm.DEFAULT_MAX_GENOMES):
+    """End-to-end search across ALL 5 Gnoto modules for ANY organism.
+
+    With `with_crosscheck` and `with_tblastn` the online KEGG+UniProt cross-check and the tBLASTn
+    confirmation run inside the same pass, so one click produces a complete dossier. The batch
+    scanner passes both as False because it stages those two steps itself.
+    """
     email = st.session_state["ncbi_email"]
+    n_steps = 6 + int(with_crosscheck) + int(with_tblastn)
+    step = lambda i: f"Step {i}/{n_steps}"
     with st.status(f"Running complete Gnoto {be.GNOTO_VERSION} pipeline for '{raw_org}'...", expanded=True) as status:
-        st.write("Step 1/6 — Resolving canonical scientific name via NCBI Taxonomy...")
+        st.write(f"{step(1)} — Resolving canonical scientific name via NCBI Taxonomy...")
         resolved_org = cached_resolve_org(raw_org, email)
         if not resolved_org:
             status.update(label="Please enter a valid organism name.", state="error")
@@ -584,14 +592,14 @@ def run_complete_pipeline(raw_org: str):
         if resolved_org.lower() != raw_org.strip().lower():
             st.write(f"Resolved `{raw_org.strip()}` -> **`{resolved_org}`**")
 
-        st.write(f"Step 2/6 — Fetching NCBI Datasets v2, BacDive v2, and KEGG Pathways for {resolved_org}...")
+        st.write(f"{step(2)} — Fetching NCBI Datasets v2, BacDive v2, and KEGG Pathways for {resolved_org}...")
         st.session_state["atlas_ncbi"] = cached_ncbi_summary(resolved_org, email)
         st.session_state["atlas_bacdive"] = cached_bacdive(resolved_org)
         orgs, pways = cached_kegg_pathways(resolved_org)
         st.session_state["atlas_kegg_orgs"] = orgs
         st.session_state["atlas_kegg_pathways"] = pways
 
-        st.write(f"Step 3/6 — Running live universal KEGG KO conservation scan for {resolved_org}...")
+        st.write(f"{step(3)} — Running live universal KEGG KO conservation scan for {resolved_org}...")
         tot, wdf, loci_map = cached_wake_conservation(resolved_org)
         st.session_state["wake_organism"] = resolved_org
         st.session_state["wake_total_strains"] = tot
@@ -608,7 +616,7 @@ def run_complete_pipeline(raw_org: str):
         if chosen_locus:
             st.session_state["primer_locus_input"] = chosen_locus
 
-        st.write(f"Step 4/6 — Searching GenBank for complete bacteriophages targeting {resolved_org}...")
+        st.write(f"{step(4)} — Searching GenBank for complete bacteriophages targeting {resolved_org}...")
         pdf_phages = cached_phage_search(resolved_org, email)
         st.session_state["phage_search_df"] = pdf_phages
         if not pdf_phages.empty:
@@ -622,7 +630,7 @@ def run_complete_pipeline(raw_org: str):
         else:
             st.write(f"No complete GenBank phage genomes matched `{resolved_org}`.")
 
-        st.write("Step 5/6 — Computing Pairwise Matrix Diff (cross-strain orthologs or discovered phages)...")
+        st.write(f"{step(5)} — Computing Pairwise Matrix Diff (cross-strain orthologs or discovered phages)...")
         aligned_done = False
         # Prefer aligning 2-3 strain orthologs of a conserved gene (fast, full-length, no truncation)
         for preferred_gene in ("hpf", "dctA", "aceE", "hflX", "dadX"):
@@ -654,7 +662,7 @@ def run_complete_pipeline(raw_org: str):
                 aligned_done = True
                 st.write(f"Aligned top {len(recs)} discovered phages ({', '.join(top_accs)}).")
 
-        st.write("Step 6/6 — Refreshing Vector Sandbox & Designing Primer3 PCR Assays...")
+        st.write(f"{step(6)} — Refreshing Vector Sandbox & Designing Primer3 PCR Assays...")
         if st.session_state["fusion_result"] is None:
             default_scaf = list(be.M13_COAT_SCAFFOLDS.keys())[0]
             default_pep_key = list(be.TUMOR_PEPTIDE_PRESETS.keys())[0]
@@ -682,11 +690,69 @@ def run_complete_pipeline(raw_org: str):
                 st.session_state["primer_template"] = fr_dna
                 st.write("Designed Primer3 assays on M13 Fusion DNA (organism not in KEGG prokaryotic loci).")
 
+        # --- Cross-check: KEGG REST + UniProt recomputation (dossier Section 2c-i) ---
+        cross_note = "not requested"
+        if with_crosscheck:
+            st.write(f"{step(7)} — Cross-checking every KO locus against KEGG REST and UniProt...")
+            try:
+                on_df = gnoto_verify.run_online(
+                    st.session_state["wake_df"],
+                    taxon=str((st.session_state.get("atlas_ncbi") or {}).get("tax_id") or ""),
+                )
+            except Exception as e:
+                on_df, cross_note = pd.DataFrame(), f"failed ({e})"
+                st.write(f"Cross-check failed, continuing with the rest of the pipeline: {e}")
+            if on_df is not None and not on_df.empty:
+                st.session_state["verify_online_df"] = on_df
+                cross_note = ", ".join(f"{k} {v}" for k, v in on_df["Status"].value_counts().items())
+                st.write(f"Cross-check complete — {cross_note}.")
+            elif cross_note == "not requested":
+                cross_note = "nothing to cross-check (no KEGG KO rows)"
+                st.write("Nothing to cross-check: this organism returned no KEGG KO rows.")
+
+        # --- tBLASTn confirmation of variable / absent KOs (dossier Section 2b) ---
+        confirm_note = "not requested"
+        if with_tblastn:
+            n = 6 + int(with_crosscheck) + 1
+            targets = gnoto_confirm.select_targets(st.session_state["wake_df"], scope)
+            if not gnoto_confirm.blast_available():
+                confirm_note = "skipped: BLAST+ (tblastn) not installed"
+                st.write(f"{step(n)} — tBLASTn skipped: `tblastn` was not found on PATH. Install NCBI BLAST+ "
+                         "(`apt install ncbi-blast+` or `conda install -c bioconda blast`). Section 2b of the "
+                         "dossier will list every call still awaiting confirmation.")
+            elif targets is None or targets.empty:
+                confirm_note = "nothing to confirm (no variable or absent KO)"
+                st.write(f"{step(n)} — tBLASTn not needed: every KO is present in all complete KEGG genomes.")
+            else:
+                st.write(f"{step(n)} — tBLASTn on {len(targets)} KO(s) across their missing genomes "
+                         "(downloads assemblies from NCBI; this is the slow step)...")
+                prog = st.progress(0.0, text="Starting tBLASTn...")
+                try:
+                    cdf = run_confirmation_current(
+                        scope, max_genomes, genes=None,
+                        progress=lambda f, t="": prog.progress(min(max(f, 0.0), 1.0), text=t or "tBLASTn running..."),
+                    )
+                except Exception as e:
+                    cdf, confirm_note = pd.DataFrame(), f"failed ({e})"
+                    st.write(f"tBLASTn failed, continuing: {e}")
+                finally:
+                    prog.empty()
+                if cdf is not None and not cdf.empty:
+                    miss = cdf[cdf["Role"] == "missing"]
+                    rescued = int((miss["Call"] == "HIT").sum())
+                    confirm_note = f"{rescued}/{len(miss)} genome(s) rescued"
+                    st.write(f"tBLASTn complete — {confirm_note}. Filter audit is in dossier Section 2b.")
+
         st.session_state["last_full_run_summary"] = (
             f"Complete search finished for {resolved_org} at {be.utc_now_str()} — "
             f"KEGG Genomes: {tot} | Phages Found: {len(pdf_phages)} | Primer Target: {chosen_locus or 'Fusion DNA'}"
+            + (f" | Cross-check: {cross_note}" if with_crosscheck else "")
+            + (f" | tBLASTn: {confirm_note}" if with_tblastn else "")
         )
-        status.update(label=f"Complete Gnoto search finished for {resolved_org}!", state="complete", expanded=False)
+        _done = "Complete Gnoto search finished"
+        if with_crosscheck or with_tblastn:
+            _done += " (cross-check" + (" + tBLASTn" if with_tblastn else "") + " included)"
+        status.update(label=f"{_done} for {resolved_org}!", state="complete", expanded=False)
 
 
 # ------------------------------------------------------------------------------
@@ -714,6 +780,120 @@ def verification_markdown() -> str:
     if st.session_state.get("verify_online_df") is None:
         md += "\n> Online UniProt/KEGG cross-check has not been run in this session (SKIP). Run it from the verification panel.\n"
     return md
+
+
+def _dossier_tblastn_section() -> list:
+    """Section 2b. Always rendered: an un-run tBLASTn step is stated, never silently omitted."""
+    cdf = st.session_state.get("confirm_df")
+    head = ["## 2b. tBLASTn Confirmation & Filter Results (per genome)"]
+
+    if cdf is not None and not cdf.empty:
+        return head + [
+            "> **Interpretation:** `INTACT_SHORT_ORF` (<100 aa, E<=1e-3) & `INTACT_STANDARD_ORF` (>=100 aa) = intact single-frame match (>=70% ID, >=85% best-HSP cov; rescued). "
+            "`CONTIG_BREAK` = >=70% ID, <85% best-HSP cov within <=75 bp of a contig edge (assembly break, not rescued). "
+            "`SPLIT_ORF` = >=70% ID, >=80% `qcovs`, <85% best-HSP cov (probable frameshift/indel/pseudogene, not rescued). "
+            "`DIVERGENT` = 35-70% ID, single-HSP `qcovhsp >= 35%`, E<=1e-3 (probable paralog, not rescued). "
+            "A hit shows sequence presence, not expression or function.",
+            "",
+            gnoto_confirm.filter_summary_markdown(cdf),
+        ]
+
+    # Not run. Say so in the dossier body, and name exactly what is still unconfirmed.
+    wdf = st.session_state.get("wake_df")
+    try:
+        targets = gnoto_confirm.select_targets(wdf, "all_missing") if wdf is not None and not wdf.empty else pd.DataFrame()
+    except Exception:
+        targets = pd.DataFrame()
+
+    if targets is None or targets.empty:
+        return head + [
+            "- **Status:** `NOT APPLICABLE` — no variable or absent KO in this organism's KEGG set, so there is "
+            "nothing for tBLASTn to confirm. Every KO above is present in all complete genomes KEGG holds.",
+            "",
+        ]
+
+    have_blast = False
+    try:
+        have_blast = gnoto_confirm.blast_available()
+    except Exception:
+        pass
+    reason = ("BLAST+ (`tblastn`) is not installed or not on `PATH` in this environment."
+              if not have_blast else
+              "The confirmation step was not run in this session; start it from the tBLASTn panel.")
+
+    rows = []
+    for _, r in targets.iterrows():
+        rows.append({
+            "Gene": r.get("Gene", ""),
+            "KO_ID": r.get("KO_ID", ""),
+            "Conservation_%": r.get("Conservation_%", ""),
+            "Status_in_KEGG": r.get("Status", ""),
+            "Genomes_Awaiting_tBLASTn": r.get("Missing_Strains", ""),
+        })
+
+    return head + [
+        f"- **Status:** `NOT RUN` — {reason}",
+        "- **Consequence:** Every KO marked *variable* or *absent* in Section 2 is an **unconfirmed annotation call**. "
+        "A KO missing from KEGG may be a true gene loss or an annotation gap, and the two cannot be told apart from "
+        "the KO table alone. Short ORFs (<100 aa) are the ones annotation pipelines miss most often, so a short-ORF "
+        "absence is the least safe of all to quote.",
+        "- **Do not** cite any absence below as gene loss until this section carries a filter result for it.",
+        "",
+        "#### Calls Awaiting tBLASTn Confirmation",
+        be.df_to_md(pd.DataFrame(rows)),
+        "",
+    ]
+
+
+def _dossier_crosscheck_section() -> list:
+    """Section 2c. The cross-checks, broken out of the Section 0 table so they are readable on their own."""
+    lines = ["## 2c. Cross-Checks (independent recomputation against second sources)"]
+
+    online = st.session_state.get("verify_online_df")
+    lines.append("### 2c-i. Online KEGG + UniProt Cross-Check")
+    if online is not None and not online.empty:
+        counts = online["Status"].value_counts().to_dict()
+        lines += [
+            "- **Method:** Each KEGG example locus is re-fetched from KEGG REST and its UniProt record, then the KO "
+            "assignment, product name and protein length are compared between the two. A `PASS` means the two sources "
+            "do not contradict each other; it is not experimental proof of function.",
+            "- **Result:** " + " | ".join(f"`{k}`: **{v}**" for k, v in counts.items()),
+            "",
+            be.df_to_md(online[[c for c in ["Module", "Check", "Status", "Detail"] if c in online.columns]]),
+            "",
+        ]
+    else:
+        lines += [
+            "- **Status:** `NOT RUN` — KEGG/UniProt cross-check has not been run in this session. KO assignments, "
+            "product names and protein lengths in Section 2 are therefore single-source (KEGG only) and unverified.",
+            "",
+        ]
+
+    lines.append("### 2c-ii. Cross-Species tBLASTn Provenance")
+    cdf = st.session_state.get("confirm_df")
+    xs = pd.DataFrame()
+    if cdf is not None and not cdf.empty and "Note" in cdf.columns:
+        xs = cdf[cdf["Note"].fillna("").astype(str).str.contains("cross-species", case=False, na=False)]
+    if not xs.empty:
+        lines += [
+            "- **Method:** For a KO absent from every genome in this organism's KEGG set, no same-species query protein "
+            "exists, so a verified donor protein from another organism was used as the tBLASTn query.",
+            "- **Caveat:** Identity below 70% is expected across species. Treat `HIT` and `DIVERGENT` from a cross-species "
+            "query as a lead to check by hand, not as a confirmed ortholog.",
+            "",
+            be.df_to_md(xs[[c for c in ["Gene", "KO_ID", "Kegg_Org", "Assembly", "Role", "Call", "Bucket",
+                                        "Identity_%", "Best_HSP_Cov_%", "Evalue", "Note"] if c in xs.columns]]),
+            "",
+        ]
+    else:
+        lines += [
+            "- **Status:** No cross-species query was used — every confirmed gene had a same-species KEGG locus "
+            "available as the tBLASTn query, so identities are directly comparable."
+            if (cdf is not None and not cdf.empty) else
+            "- **Status:** `NOT RUN` — depends on the tBLASTn step in Section 2b.",
+            "",
+        ]
+    return lines
 
 
 def build_gnoto_dossier() -> str:
@@ -765,22 +945,8 @@ def build_gnoto_dossier() -> str:
             "",
         ]
 
-    if st.session_state.get("confirm_df") is not None and not st.session_state["confirm_df"].empty:
-        _cdf_md = st.session_state["confirm_df"]
-        lines += [
-            "## 2b. tBLASTn Confirmation & Filter Results (per genome)",
-            "> **Interpretation:** `INTACT_SHORT_ORF` (<100 aa, E<=1e-3) & `INTACT_STANDARD_ORF` (>=100 aa) = intact single-frame match (>=70% ID, >=85% best-HSP cov; rescued). "
-            "`CONTIG_BREAK` = >=70% ID, <85% best-HSP cov within <=75 bp of a contig edge (assembly break, not rescued). "
-            "`SPLIT_ORF` = >=70% ID, >=80% `qcovs`, <85% best-HSP cov (probable frameshift/indel/pseudogene, not rescued). "
-            "`DIVERGENT` = 35-70% ID, single-HSP `qcovhsp >= 35%`, E<=1e-3 (probable paralog, not rescued). "
-            "A hit shows sequence presence, not expression or function.",
-            "",
-            gnoto_confirm.filter_summary_markdown(_cdf_md),
-            "#### Per-Genome tBLASTn Calls & Filter Audit",
-            be.df_to_md(_cdf_md),
-            "",
-        ]
-
+    lines += _dossier_tblastn_section()
+    lines += _dossier_crosscheck_section()
     ps = st.session_state["phage_scan"]
     if ps:
         lines += [
@@ -968,7 +1134,7 @@ with st.sidebar:
             if _col.button(_label, use_container_width=True):
                 st.session_state["target_organism"] = _full
     st.session_state["batch_confirm"] = st.checkbox(
-        "Include tBLASTn confirmation in the scan", value=st.session_state.get("batch_confirm", True),
+        "Include tBLASTn confirmation", value=st.session_state.get("batch_confirm", True),
         help="After the cross-check, searches the raw DNA of KEGG genomes that lack a variable KO. Needs BLAST+ (tblastn); "
              "downloads genomes, so the scan takes noticeably longer.")
     st.session_state["batch_max_genomes"] = int(st.number_input(
@@ -993,7 +1159,8 @@ with st.sidebar:
     st.markdown("### AUTO-VERIFICATION")
     _vdf = current_verification()
     st.caption(gnoto_verify.summarize(_vdf))
-    if st.button("RUN ONLINE CROSS-CHECK (UniProt + KEGG)", use_container_width=True):
+    if st.button("RE-RUN ONLINE CROSS-CHECK (UniProt + KEGG)", use_container_width=True,
+                 help="Already included in RUN EVERYTHING. Use this only to refresh the cross-check on its own."):
         with st.spinner("Cross-checking KO loci against KEGG records and UniProt..."):
             _on = gnoto_verify.run_online(
                 st.session_state["wake_df"],
@@ -1007,18 +1174,20 @@ with st.sidebar:
             st.caption(gnoto_verify.summarize(_vdf))
     st.markdown("##### tBLASTn CONFIRMATION OF VARIABLE KOs")
     st.caption(
+        "Already included in **RUN EVERYTHING** — this panel is for re-running one or two genes on their own. "
         "Searches the raw DNA of every KEGG genome that lacks a KO, using a protein from a genome that has it, so a gene "
         "that was never annotated (typical for very short ORFs such as rmf) is not mistaken for a deletion. "
         "Counts a genome as rescued only for an intact single-frame hit (>=70% ID, >=85% best-HSP cov; short ORFs <100 aa also require E<=1e-3). Flags CONTIG_BREAK (<=75 bp from contig edge) and SPLIT_ORF (<85% best-HSP cov). DIVERGENT uses single-HSP qcovhsp>=35% and E<=1e-3 (no qcovs summing). Needs BLAST+ (tblastn)."
     )
     _cc1, _cc2, _cc3 = st.columns([1.2, 1, 1])
     _scope = _cc1.selectbox("KOs to check", ["variable", "all_missing"], index=1,
-                            help="'variable' = present in some genomes only. 'all_missing' (default since OPUS 1.6.3 / Gnoto 2.0.0) also checks KOs absent from every genome, using a donor protein from another species.")
+                            help="'variable' = present in some genomes only. 'all_missing' (the default) also checks KOs absent from every genome, using a donor protein from another species.")
     _maxg = _cc2.number_input("Max missing genomes per KO", min_value=1, max_value=60, value=60, step=1)
     _wdf_now = st.session_state["wake_df"]
     _targets = gnoto_confirm.select_targets(_wdf_now, _scope)
     _gene_pick = _cc3.multiselect("Genes (blank = all)", list(_targets["Gene"]) if len(_targets) else [])
-    if st.button("CONFIRM BY tBLASTn", use_container_width=True, disabled=_wdf_now.empty or _targets.empty):
+    if st.button("RE-RUN tBLASTn", use_container_width=True, disabled=_wdf_now.empty or _targets.empty,
+                 help="Already included in RUN EVERYTHING. Use this to re-check selected genes."):
         if not gnoto_confirm.blast_available():
             st.error("tblastn was not found. Install NCBI BLAST+ (apt: ncbi-blast+, conda: blast) and restart Gnoto.")
         else:
@@ -1161,7 +1330,7 @@ st.markdown(
     <div class="gnoto-header">
         <div>
             <div class="gnoto-title">Gnoto {be.GNOTO_VERSION}</div>
-            <div class="gnoto-sub">Genome-Confirmed Ortholog &amp; Pathway Verification Workbench &nbsp;|&nbsp; Formerly OPUS 1.6.3</div>
+            <div class="gnoto-sub">Genome-Confirmed Ortholog &amp; Pathway Verification Workbench</div>
         </div>
         <div style="display:flex; gap:8px; align-items:center; flex-wrap:wrap;">
             <span class="gnoto-pill">Active: {st.session_state['target_organism']}</span>
@@ -1179,11 +1348,21 @@ global_org_input = cmd1.text_input(
     label_visibility="collapsed",
     placeholder="Type ANY organism (e.g., Acinetobacter baumannii, Pseudomonas aeruginosa, Staphylococcus aureus, Aspergillus niger...)",
 )
-run_all_clicked = cmd2.button("RUN COMPLETE SEARCH (ALL TABS)", type="primary", use_container_width=True)
+run_all_clicked = cmd2.button(
+    "RUN EVERYTHING (SEARCH + CROSS-CHECK + tBLASTn)", type="primary", use_container_width=True,
+    help="One click runs the complete search across all tabs, then the KEGG + UniProt cross-check, then the "
+         "tBLASTn confirmation of every variable or absent KO. The dossier comes out complete. Untick "
+         "'Include tBLASTn confirmation' in the sidebar to stop before the slow genome downloads.")
 run_atlas_clicked = cmd3.button("ATLAS ONLY", use_container_width=True)
 
 if run_all_clicked and global_org_input.strip():
-    run_complete_pipeline(global_org_input.strip())
+    run_complete_pipeline(
+        global_org_input.strip(),
+        with_crosscheck=True,
+        with_tblastn=bool(st.session_state.get("batch_confirm", True)),
+        scope="all_missing",
+        max_genomes=int(st.session_state.get("batch_max_genomes", gnoto_confirm.DEFAULT_MAX_GENOMES)),
+    )
     st.rerun()
 
 if st.session_state.pop("_run_batch", False):
@@ -1816,7 +1995,7 @@ with tab5:
 
 st.markdown(
     f'<div style="text-align:center; color:#475569; font-family:\'Chakra Petch\',sans-serif; font-size:0.76rem; letter-spacing:0.6px; margin-top:26px; text-transform:uppercase;">'
-    f'Gnoto {be.GNOTO_VERSION} &bull; Formerly OPUS 1.6.3 &bull; Multi-Organism Edition &bull; NCBI Datasets v2 &bull; Entrez GenBank &bull; BacDive v2 &bull; KEGG REST &bull; Primer3'
+    f'Gnoto {be.GNOTO_VERSION} &bull; Multi-Organism Edition &bull; NCBI Datasets v2 &bull; Entrez GenBank &bull; BacDive v2 &bull; KEGG REST &bull; Primer3'
     f'</div>',
     unsafe_allow_html=True,
 )

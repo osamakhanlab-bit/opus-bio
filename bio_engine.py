@@ -12,11 +12,10 @@ from Bio.SeqUtils.ProtParam import ProteinAnalysis
 APP_NAME = "Gnoto"
 APP_SUBTITLE = "Genome-Confirmed Ortholog & Pathway Verification Workbench"
 GNOTO_VERSION = "2.0.0"
-FORMER_NAME = "OPUS 1.6.3"
 REQUEST_DELAY = 0.35
 
 HEADERS = {
-    "User-Agent": f"Gnoto-BioWorkbench/{GNOTO_VERSION} (Academic Research Tool; formerly OPUS)",
+    "User-Agent": f"Gnoto-BioWorkbench/{GNOTO_VERSION} (Academic Research Tool)",
     "Accept": "application/json",
 }
 

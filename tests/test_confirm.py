@@ -162,7 +162,7 @@ class TestIntegration(unittest.TestCase):
 
 
 class TestSplitOrf162(unittest.TestCase):
-    """OPUS 1.6.2: high-identity hits whose best single HSP covers <85% of query are SPLIT_ORF, not rescued HITs."""
+    """Legacy: high-identity hits whose best single HSP covers <85% of query are SPLIT_ORF, not rescued HITs."""
 
     def test_parse_8col_and_classify_split_orf(self):
         # Mimics M. tuberculosis mtg dctA: 100% ID, 100% qcovs across split HSPs, but best HSP covers only 73.7%

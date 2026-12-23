@@ -1,4 +1,4 @@
-"""Cross-organism pattern miner, artifact critic, and literature novelty checker for Gnoto v2.0.0 (formerly OPUS 1.6.3).
+"""Cross-organism pattern miner, artifact critic, and literature novelty checker for Gnoto v2.0.0.
 
 Reads the persistent SQLite knowledge base (`gnoto_memory.db`) and re-analyzes ALL scanned bacteria,
 phages, and viruses together at ZERO NCBI/KEGG/BacDive API cost. Flags candidate research leads,

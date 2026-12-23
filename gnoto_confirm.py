@@ -1,11 +1,11 @@
-"""Gnoto v2.0.0 tBLASTn confirmation & filter layer (formerly OPUS 1.6.3 `opus_confirm.py`).
+"""Gnoto v2.0.0 tBLASTn confirmation & filter layer.
 
 KEGG KO absence can be an annotation gap, not a gene loss (see the INFO row "Variable KOs need orthogonal
 confirmation"). This module searches the RAW genome DNA of every KEGG genome that lacks a KO, with a protein
 taken from a genome that has it, so a gene that no annotation pipeline called can still be found. It matters
 most for very short ORFs such as rmf (~55-70 aa).
 
-What changed in Gnoto v2.0.0 (fixing OPUS 1.6.3's tBLASTn classifier bug):
+What changed in Gnoto v2.0.0 (fixing the legacy tBLASTn classifier bug):
   1. Single-HSP DIVERGENT gate: removes `qcovs >= 80%` (which summed unrelated hits per chromosome and caused
      808/825 false DIVERGENT -> WEAK_HIT discordances in drafts plus the A. baumannii mtlK abaa/abab vs abad
      split). DIVERGENT now requires 35% <= pident < 70%, single-HSP `qcovhsp >= 35%`, and `evalue <= 1e-3`.
@@ -15,7 +15,7 @@ What changed in Gnoto v2.0.0 (fixing OPUS 1.6.3's tBLASTn classifier bug):
        - INTACT_SHORT_ORF (<100 aa, E <= 1e-3) vs INTACT_STANDARD_ORF (>=100 aa)
        - CONTIG_BREAK (high-ID >=70%, qcovhsp <85%, within <=75 bp of either contig edge; strand-agnostic)
   4. Roll-up precedence: SPLIT_ORF > CONTIG_BREAK (per Phase 1 spec). Only INTACT_* hits are counted as rescues.
-  5. Full filter audit columns (`Bucket`, `Cov_Gap_pp`, `Edge_Dist_bp`, `OPUS_163_Call`, `Reclassified_vs_163`,
+  5. Full filter audit columns (`Bucket`, `Cov_Gap_pp`, `Edge_Dist_bp`, `Legacy_Call`, `Reclassified_vs_Legacy`,
      `Filter_Status`, `Filter_Reason`) embedded in `dossier.md` and exported as `tblastn_filter_report.csv`.
 
 Every network and BLAST step can be replaced (getter / fetch_genome / blast), so tests run offline.
@@ -34,7 +34,6 @@ import pandas as pd
 import bio_engine as be
 
 CONFIRM_VERSION = "2.0.0"
-FORMER_NAME = "OPUS 1.6.3"
 
 HIT_MIN_COV = 80.0          # % of query covered across subject HSPs (`qcovs`) for SPLIT_ORF
 SPLIT_MIN_HSP_COV = 85.0    # % of query covered by the SINGLE best HSP (`qcovhsp`); <85% = split / truncated
@@ -70,13 +69,13 @@ CONFIRM_COLUMNS = [
     "Gene", "KO_ID", "Kegg_Org", "Assembly", "Role", "Call", "Bucket",
     "Identity_%", "Query_Cov_%", "Best_HSP_Cov_%", "Cov_Gap_pp",
     "Query_Len_aa", "Subject_Len_bp", "Edge_Dist_bp", "Evalue",
-    "OPUS_163_Call", "Reclassified_vs_163", "Filter_Status", "Filter_Reason",
+    "Legacy_Call", "Reclassified_vs_Legacy", "Filter_Status", "Filter_Reason",
     "Best_Hit", "Note",
 ]
 
 FILTER_REPORT_COLUMNS = [
     "Gene", "KO_ID", "Kegg_Org", "Assembly", "Role",
-    "OPUS_163_Call", "Call", "Bucket", "Reclassified_vs_163",
+    "Legacy_Call", "Call", "Bucket", "Reclassified_vs_Legacy",
     "Identity_%", "Query_Cov_%", "Best_HSP_Cov_%", "Cov_Gap_pp",
     "Query_Len_aa", "Subject_Len_bp", "Edge_Dist_bp", "Evalue",
     "Passed_Rescue", "Filter_Status", "Filter_Reason", "Best_Hit", "Note",
@@ -110,7 +109,7 @@ def parse_blast(text: str) -> list:
 
     Supports:
       - 11-column (Gnoto 2.0.0): qseqid sseqid qlen slen sstart send pident qcovs qcovhsp evalue bitscore
-      -  8-column (OPUS 1.6.2/1.6.3): sseqid sstart send pident qcovs qcovhsp evalue bitscore
+      -  8-column (legacy): sseqid sstart send pident qcovs qcovhsp evalue bitscore
       -  7-column (legacy): sseqid sstart send pident qcovs evalue bitscore
     """
     hits = []
@@ -147,7 +146,7 @@ def parse_blast(text: str) -> list:
 
 def legacy_163_call(best: Optional[dict], min_cov: float = HIT_MIN_COV, min_id: float = HIT_MIN_ID,
                     divergent_id: float = DIVERGENT_MIN_ID, min_hsp_cov: float = SPLIT_MIN_HSP_COV) -> str:
-    """What OPUS 1.6.3 would have called on the same best HSP (for audit comparison)."""
+    """What the legacy classifier would have called on the same best HSP (for audit comparison)."""
     if not best:
         return "NO_HIT"
     qcov = float(best["qcov"])
@@ -240,7 +239,7 @@ def classify_hit_detail(
             call, bucket, status = "DIVERGENT", "DIVERGENT", "PARALOG_EXCLUDED"
             reason = f"single-HSP divergent homolog (ID {pident:.1f}%, qcovhsp {hsp_cov:.1f}%>={div_min_hsp_cov:.0f}%, E={evalue:.1e}<={max_evalue:.0e})"
             if old_call == "WEAK_HIT":
-                reason += f"; harmonized vs OPUS 1.6.3 (no qcovs>={min_cov:.0f}% gate)"
+                reason += f"; harmonized vs legacy classifier (no qcovs>={min_cov:.0f}% gate)"
             passed = False
         else:
             call, bucket, status = "WEAK_HIT", "WEAK_HIT", "FILTERED_NOISE"
@@ -490,8 +489,8 @@ def _row(gene, ko, org, acc, role, call, best=None, note="", detail=None, qlen_a
         "Subject_Len_bp": sl,
         "Edge_Dist_bp": edge_dist,
         "Evalue": f"{float(best['evalue']):.1e}" if best else "",
-        "OPUS_163_Call": old_call,
-        "Reclassified_vs_163": reclass,
+        "Legacy_Call": old_call,
+        "Reclassified_vs_Legacy": reclass,
         "Filter_Status": f_status,
         "Filter_Reason": f_reason,
         "Best_Hit": f"{best['sseqid']}:{best['sstart']}-{best['send']}" if best else "",
@@ -509,7 +508,7 @@ def summarize_gene(confirm_df: pd.DataFrame, gene: str) -> dict:
     miss = d[(d["Role"] == "missing") & (~d["Call"].isin(["NOT_SEARCHED"]))]
     searched = miss[~miss["Call"].isin(["ERROR", "NO_ASSEMBLY"])]
     buckets = searched["Bucket"] if "Bucket" in searched.columns else searched["Call"]
-    n_reclass = int(searched["Reclassified_vs_163"].fillna(False).astype(bool).sum()) if "Reclassified_vs_163" in searched.columns else 0
+    n_reclass = int(searched["Reclassified_vs_Legacy"].fillna(False).astype(bool).sum()) if "Reclassified_vs_Legacy" in searched.columns else 0
     bucket_counts = {b: int((buckets == b).sum()) for b in ALL_BUCKETS}
     n_intact_short = bucket_counts["INTACT_SHORT_ORF"]
     n_intact_std = bucket_counts["INTACT_STANDARD_ORF"]
@@ -570,10 +569,10 @@ def build_filter_report_df(confirm_df: pd.DataFrame) -> pd.DataFrame:
     df = confirm_df.copy()
     if "Bucket" not in df.columns:
         df["Bucket"] = df["Call"]
-    if "OPUS_163_Call" not in df.columns:
-        df["OPUS_163_Call"] = df["Call"]
-    if "Reclassified_vs_163" not in df.columns:
-        df["Reclassified_vs_163"] = False
+    if "Legacy_Call" not in df.columns:
+        df["Legacy_Call"] = df["Call"]
+    if "Reclassified_vs_Legacy" not in df.columns:
+        df["Reclassified_vs_Legacy"] = False
     if "Cov_Gap_pp" not in df.columns:
         if "Query_Cov_%" in df.columns and "Best_HSP_Cov_%" in df.columns:
             df["Cov_Gap_pp"] = (pd.to_numeric(df["Query_Cov_%"], errors="coerce") -
@@ -635,25 +634,36 @@ def filter_summary_markdown(confirm_df: pd.DataFrame) -> str:
     ctl_pass = int((ctl["Call"] == "HIT").sum())
     bcol = "Bucket" if "Bucket" in miss.columns else "Call"
     bcounts = {b: int((miss[bcol] == b).sum()) for b in ALL_BUCKETS}
-    n_reclass = int(miss["Reclassified_vs_163"].fillna(False).astype(bool).sum()) if "Reclassified_vs_163" in miss.columns else 0
+    n_reclass = int(miss["Reclassified_vs_Legacy"].fillna(False).astype(bool).sum()) if "Reclassified_vs_Legacy" in miss.columns else 0
     lines = [
         "### tBLASTn Filter Configuration & Results (Gnoto v2.0.0)",
-        f"- **Active Filter Engine:** `gnoto_confirm.py` v{CONFIRM_VERSION} (formerly {FORMER_NAME}) | Search: `tblastn -evalue 10 -word_size 2 -seg no -comp_based_stats 0`",
+        f"- **Active Filter Engine:** `gnoto_confirm.py` v{CONFIRM_VERSION} | Search: `tblastn -evalue 10 -word_size 2 -seg no -comp_based_stats 0`",
         f"- **Rules:** Intact `>= {HIT_MIN_ID:.0f}%` ID & `>= {SPLIT_MIN_HSP_COV:.0f}%` best-HSP cov (short `<{SHORT_ORF_MAX_AA} aa` also requires `E <= {MAX_EVALUE_SHORT_OR_DIV:.0e}`); "
         f"`SPLIT_ORF` `>= {HIT_MIN_ID:.0f}%` ID, `>= {HIT_MIN_COV:.0f}%` `qcovs`, `< {SPLIT_MIN_HSP_COV:.0f}%` best-HSP cov; "
         f"`CONTIG_BREAK` `>= {HIT_MIN_ID:.0f}%` ID, `< {SPLIT_MIN_HSP_COV:.0f}%` best-HSP cov, `<= {CONTIG_EDGE_BP} bp` from contig end; "
         f"`DIVERGENT` `{DIVERGENT_MIN_ID:.0f}-{HIT_MIN_ID:.0f}%` ID, **single-HSP `qcovhsp >= {DIVERGENT_MIN_HSP_COV:.0f}%`**, `E <= {MAX_EVALUE_SHORT_OR_DIV:.0e}` (legacy `qcovs >= 80%` removed).",
-        f"- **Positive Controls Passed:** `{ctl_pass}/{len(ctl)}` | **Missing Genomes Searched:** `{len(miss)}` | **Reclassified vs. OPUS 1.6.3:** `{n_reclass}`",
+        f"- **Positive Controls Passed:** `{ctl_pass}/{len(ctl)}` | **Missing Genomes Searched:** `{len(miss)}` | **Reclassified vs. legacy:** `{n_reclass}`",
         "- **Missing-Genome Outcome Counts:** " + " | ".join(f"`{b}`: **{c}**" for b, c in bcounts.items()),
-        "- **Companion File:** Full machine-readable filter audit exported as `tblastn_filter_report.csv` inside the download ZIP.",
+        "- **Audit Location:** The full per-row filter audit is reproduced inline below, so `tblastn_filter_report.csv` "
+        "in the download ZIP is a machine-readable copy only — nothing in it is missing from this dossier.",
         "",
     ]
     stbl = build_filter_summary_table(confirm_df)
     if not stbl.empty:
         lines += ["#### Per-Gene Filter Summary", be.df_to_md(stbl), ""]
     if n_reclass > 0:
-        chg = miss[miss["Reclassified_vs_163"].fillna(False).astype(bool)][
-            [c for c in ["Gene", "Kegg_Org", "Assembly", "OPUS_163_Call", "Bucket", "Identity_%", "Query_Cov_%", "Best_HSP_Cov_%", "Cov_Gap_pp", "Evalue", "Filter_Reason"] if c in miss.columns]
+        chg = miss[miss["Reclassified_vs_Legacy"].fillna(False).astype(bool)][
+            [c for c in ["Gene", "Kegg_Org", "Assembly", "Legacy_Call", "Bucket", "Identity_%", "Query_Cov_%", "Best_HSP_Cov_%", "Cov_Gap_pp", "Evalue", "Filter_Reason"] if c in miss.columns]
         ]
-        lines += ["#### Rows Reclassified vs. OPUS 1.6.3", be.df_to_md(chg), ""]
+        lines += ["#### Rows Reclassified vs. the Legacy Classifier", be.df_to_md(chg), ""]
+    rep = build_filter_report_df(confirm_df)
+    if not rep.empty:
+        lines += [
+            "#### Per-Genome tBLASTn Calls & Full Filter Audit (every row; identical to `tblastn_filter_report.csv`)",
+            "> `Passed_Rescue=True` requires all three: `Role=missing`, `Call=HIT`, and a passing positive control for that gene. "
+            "`Cov_Gap_pp` is `qcovs` minus best-HSP coverage: a large gap with high identity is the fragmentation signature "
+            "(`SPLIT_ORF`/`CONTIG_BREAK`), not a true absence.",
+            be.df_to_md(rep),
+            "",
+        ]
     return "\n".join(lines)

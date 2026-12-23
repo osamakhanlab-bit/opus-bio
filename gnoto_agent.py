@@ -1,4 +1,4 @@
-"""Headless Autonomous Discovery Agent for Gnoto v2.0.0 (formerly OPUS 1.6.3) (Bacteria, Phages & Viruses).
+"""Headless Autonomous Discovery Agent for Gnoto v2.0.0 (Bacteria, Phages & Viruses).
 
 Runs completely outside Streamlit (local cron, VM, or GitHub Actions).
   - Polite rate limiting (respects NCBI_API_KEY if set; keeps KEGG <= 2 req/s)

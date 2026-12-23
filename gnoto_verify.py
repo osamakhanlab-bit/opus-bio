@@ -1,4 +1,4 @@
-"""Gnoto v2.0.0 automatic verification layer (formerly OPUS 1.6.3).
+"""Gnoto v2.0.0 automatic verification layer.
 
 Every module's output is re-checked by an independent route (recomputation, cross-field consistency,
 plausibility ranges, or a second database) and given a verdict:
@@ -150,7 +150,7 @@ def verify_wake_table(df: pd.DataFrame, total: int) -> list:
                     "; ".join(bad) if bad else f"{len(df)} KO rows internally consistent."))
     if trunc:
         out.append(_row("KEGG KO", "Missing-strain list complete", WARN,
-                        f"Table made by an older Gnoto/OPUS: >5 strains missing for {', '.join(trunc)} but only 5 were listed. "
+                        f"Table made by an older Gnoto build: >5 strains missing for {', '.join(trunc)} but only 5 were listed. "
                         "Re-run with Gnoto >=2.0.0."))
     if noload:
         out.append(_row("KEGG KO", "Locus format", FAIL, f"Malformed example locus for: {', '.join(noload)}"))
@@ -465,7 +465,7 @@ def verify_concordance(wake_df: Optional[pd.DataFrame], bd: Optional[dict], ncbi
                 continue
         if col:
             routes = sub[sub[col].isin(_PRESENT)]
-        else:  # table from an older Gnoto/OPUS: fall back to KO presence only
+        else:  # table from an older Gnoto build: fall back to KO presence only
             routes = sub[sub["Conservation_%"].astype(float) > 0]
         predicted = not routes.empty
         hits = sorted({p for p in positives if any(w in p.lower() for w in words)})

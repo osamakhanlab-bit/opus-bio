@@ -1,4 +1,4 @@
-"""Persistent SQLite knowledge base and disk FASTA cache for the Gnoto v2.0.0 Autonomous Discovery Agent (formerly OPUS 1.6.3).
+"""Persistent SQLite knowledge base and disk FASTA cache for the Gnoto v2.0.0 Autonomous Discovery Agent.
 
 Stores every bacterial, phage, and viral scan permanently across runs so the discovery agent can:
   - Skip organisms scanned within their freshness window (`refresh_days`)
@@ -372,8 +372,8 @@ class GnotoMemory:
                             None if pd.isna(r.get("Subject_Len_bp")) else int(r["Subject_Len_bp"]),
                             None if pd.isna(r.get("Edge_Dist_bp")) else int(r["Edge_Dist_bp"]),
                             str(r.get("Evalue", "")),
-                            str(r.get("OPUS_163_Call", r.get("Call", ""))),
-                            1 if bool(r.get("Reclassified_vs_163", False)) else 0,
+                            str(r.get("Legacy_Call", r.get("OPUS_163_Call", r.get("Call", "")))),
+                            1 if bool(r.get("Reclassified_vs_Legacy", r.get("Reclassified_vs_163", False))) else 0,
                             str(r.get("Filter_Status", "")),
                             str(r.get("Filter_Reason", "")),
                             str(r.get("Best_Hit", "")), str(r.get("Note", "") or ""),

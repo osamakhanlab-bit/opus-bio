@@ -1,4 +1,4 @@
-"""Build Gnoto v2.0.0 closed-loop JSON (schema 0.3) and ZIP bundles (formerly OPUS `opus_export.py`).
+"""Build Gnoto v2.0.0 closed-loop JSON (schema 0.3) and ZIP bundles.
 
 No Streamlit import here, so it can be unit-tested offline. `state` is any mapping with the
 same keys as st.session_state.
@@ -321,7 +321,7 @@ def cross_organism_matrix(results: list) -> pd.DataFrame:
 def batch_summary_markdown(results: list, version: str, stamp: str) -> str:
     lines = [
         f"# Gnoto {version} — all-organism scan",
-        f"- **Provenance:** Formerly OPUS 1.6.3 (Gnoto v{version} applies single-HSP `DIVERGENT` `qcovhsp >= 35%`, `E <= 1e-3`, and 7-outcome `CONTIG_BREAK` filtering).",
+        f"- **Filter Provenance:** Gnoto v{version} applies single-HSP `DIVERGENT` `qcovhsp >= 35%`, `E <= 1e-3`, and 7-outcome `CONTIG_BREAK` filtering.",
         f"- Generated: {stamp}",
         "- Each organism ran the complete search (all tabs) followed by the online UniProt + KEGG cross-check.",
         "- Where BLAST+ was available, KOs that KEGG finds in only some (or zero) genomes were searched by tBLASTn in raw DNA (per-genome results in `tblastn_results.csv`; filter audit in `tblastn_filter_report.csv` and embedded in each `dossier.md` Section 2b).",
