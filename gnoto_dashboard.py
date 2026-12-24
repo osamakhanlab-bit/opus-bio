@@ -512,7 +512,7 @@ def build_conservation_heatmap_fig(gene_df: pd.DataFrame, show_post_rescue: bool
         zmax=100,
         xgap=2,
         ygap=2,
-        colorbar=dict(title="%", tickfont=dict(color=t["font_color"]), titlefont=dict(color=t["font_color"])),
+        colorbar=dict(title=dict(text="%", font=dict(color=t["font_color"])), tickfont=dict(color=t["font_color"])),
     ))
     title = (
         "Species x Gene Presence After tBLASTn Rescue (+N Rescued, S = Split ORF)"
@@ -591,7 +591,7 @@ def build_confusion_matrix_fig(cm_df: pd.DataFrame, dark_mode: bool = False) -> 
         paper_bgcolor=t["paper_bg"],
         plot_bgcolor=t["plot_bg"],
         font=dict(family="IBM Plex Sans, sans-serif", color=t["font_color"]),
-        coloraxis_colorbar=dict(tickfont=dict(color=t["font_color"]), titlefont=dict(color=t["font_color"])),
+        coloraxis_colorbar=dict(title=dict(text="Cases", font=dict(color=t["font_color"])), tickfont=dict(color=t["font_color"])),
         height=370,
         margin=dict(l=16, r=16, t=50, b=20),
     )
