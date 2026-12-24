@@ -122,6 +122,27 @@ class TestPerturbationsAndScorecard(unittest.TestCase):
         md = gctrl.scorecard_markdown(df)
         self.assertIn("Rule of Three", md)
 
+    def test_v211_contig_break_precedence_over_inflated_qcovs(self):
+        """Regression for live PAO1 dctA/rmf test: Edge_Dist_bp=19..20 with qcovs=100% must call CONTIG_BREAK."""
+        edge_hit = [{
+            "qseqid": "pae:PA1183", "sseqid": "NC_002516.2_edgeA",
+            "qlen": 436, "slen": 1285317, "sstart": 1284513, "send": 1285298,
+            "pident": 100.0, "qcov": 100.0, "qcovhsp": 60.0, "evalue": 5.1e-165, "bitscore": 520.0,
+        }]
+        res_edge = gc.classify_hit_detail(edge_hit, query_len=436)
+        self.assertEqual(res_edge["bucket"], "CONTIG_BREAK")
+        self.assertEqual(res_edge["edge_dist_bp"], 19)
+        self.assertFalse(res_edge["passed_rescue"])
+
+        interior_fs = [{
+            "qseqid": "pae:PA1183", "sseqid": "NC_002516.2",
+            "qlen": 436, "slen": 6264403, "sstart": 1285037, "send": 1285820,
+            "pident": 100.0, "qcov": 100.0, "qcovhsp": 60.0, "evalue": 0.0, "bitscore": 520.0,
+        }]
+        res_fs = gc.classify_hit_detail(interior_fs, query_len=436)
+        self.assertEqual(res_fs["bucket"], "SPLIT_ORF")
+        self.assertFalse(res_fs["passed_rescue"])
+
 
 class TestResearchDashboard(unittest.TestCase):
     def test_verified_baseline_totals_and_charts(self):
@@ -156,6 +177,30 @@ class TestResearchDashboard(unittest.TestCase):
         md = gdash.build_research_summary_markdown(sp, bundle["source_label"])
         self.assertIn("221", md)
         self.assertIn("structural zero", md)
+
+    def test_obsidian_dark_charts_and_html_table(self):
+        bundle = gdash.load_verified_baseline()
+        sp = bundle["species_df"]
+        gm = bundle["gene_df"]
+        kpis = gdash.compute_board_kpis(sp)
+
+        fig_bar_dark = gdash.build_outcomes_by_species_fig(sp, dark_mode=True)
+        fig_hm_dark = gdash.build_conservation_heatmap_fig(gm, show_post_rescue=True, dark_mode=True)
+        fig_pie_dark = gdash.build_mechanism_donut_fig(kpis, dark_mode=True)
+        self.assertEqual(fig_bar_dark.layout.paper_bgcolor, "#0b0c10")
+        self.assertEqual(fig_hm_dark.layout.paper_bgcolor, "#0b0c10")
+        self.assertEqual(fig_pie_dark.layout.paper_bgcolor, "#0b0c10")
+
+        cm = pd.DataFrame([[2, 0], [0, 4]], index=["CONTIG_BREAK", "SPLIT_ORF"], columns=["CONTIG_BREAK", "SPLIT_ORF"])
+        fig_cm_dark = gdash.build_confusion_matrix_fig(cm, dark_mode=True)
+        fig_cm_light = gdash.build_confusion_matrix_fig(cm, dark_mode=False)
+        self.assertEqual(fig_cm_dark.layout.paper_bgcolor, "#0b0c10")
+        self.assertIn("255,255,255", fig_cm_light.layout.paper_bgcolor)
+
+        tbl_html = gdash.render_dark_species_table_html(sp)
+        self.assertIn("dark-summary-table", tbl_html)
+        self.assertIn("Pseudomonas aeruginosa", tbl_html)
+        self.assertIn("rmf (+9)", tbl_html)
 
 
 if __name__ == "__main__":
