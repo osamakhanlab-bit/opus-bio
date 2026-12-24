@@ -30,7 +30,7 @@ import pandas as pd
 
 import gnoto_confirm as gc
 
-CONTROLS_VERSION = "2.1.0"
+CONTROLS_VERSION = "2.1.1"
 
 DEFAULT_CONDITIONS = [
     "intact",
@@ -630,6 +630,12 @@ def scorecard_markdown(pred_df: pd.DataFrame) -> str:
             lines.append(sc["failures"][cols].to_markdown(index=False))
         except Exception:
             lines.append(sc["failures"][cols].to_string(index=False))
+    lines += [
+        "",
+        "### Interpretation Notes (Clean Deletions & Precedence)",
+        "- Under `tblastn -evalue 10` on multi-Mbp genomes, deleting a single-copy gene typically yields filtered random noise (`WEAK_HIT`, `Passed_Rescue=False`) rather than literal zero alignments (`NO_HIT`).",
+        "- Deleting a gene in a genome that carries a native paralog (e.g., *P. aeruginosa* PAO1 `dctA` 50%-ID paralog) legitimately unmasks that paralog as `DIVERGENT` (`Passed_Rescue=False`).",
+    ]
     return "\n".join(lines) + "\n"
 
 

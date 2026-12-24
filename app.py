@@ -18,15 +18,15 @@ import gnoto_dashboard
 # Force reload of helper modules if Streamlit Cloud kept older versions in sys.modules
 if getattr(be, "GNOTO_VERSION", "") != "2.0.0":
     be = importlib.reload(be)
-if getattr(gnoto_confirm, "CONFIRM_VERSION", "") != "2.0.0" or not hasattr(gnoto_confirm, "DIVERGENT_MIN_HSP_COV"):
+if getattr(gnoto_confirm, "CONFIRM_VERSION", "") != "2.1.1" or not hasattr(gnoto_confirm, "DIVERGENT_MIN_HSP_COV"):
     gnoto_confirm = importlib.reload(gnoto_confirm)
 if not hasattr(gnoto_export, "build_batch_zip") or not hasattr(gnoto_export, "build_tblastn_filter_csv"):
     gnoto_export = importlib.reload(gnoto_export)
 if not hasattr(gnoto_verify, "verify_concordance"):
     gnoto_verify = importlib.reload(gnoto_verify)
-if getattr(gnoto_controls, "CONTROLS_VERSION", "") != "2.1.0":
+if getattr(gnoto_controls, "CONTROLS_VERSION", "") != "2.1.1":
     gnoto_controls = importlib.reload(gnoto_controls)
-if getattr(gnoto_dashboard, "DASHBOARD_VERSION", "") != "2.1.0":
+if getattr(gnoto_dashboard, "DASHBOARD_VERSION", "") != "2.2.0":
     gnoto_dashboard = importlib.reload(gnoto_dashboard)
 
 _STALE_MODULES = []
@@ -423,7 +423,338 @@ div[data-testid="stDataFrame"], div[data-testid="stExpander"] {
     backdrop-filter: blur(12px);
     border-radius: 10px;
 }
+
+/* ==========================================================================
+   TAB 07 — OBSIDIAN PITCH-BLACK AESTHETIC RESEARCH SUMMARY BOARD (SCOPED)
+   Leaves Tabs 01-06 in Cleanroom Light Glass; renders Tab 07 in Matte Black.
+   ========================================================================== */
+.stTabs [data-baseweb="tab"]:nth-of-type(7)[aria-selected="true"] {
+    background: #07080c !important;
+    color: #38bdf8 !important;
+    border: 1px solid rgba(56, 189, 248, 0.45) !important;
+    border-bottom: 2px solid #38bdf8 !important;
+    box-shadow: 0 4px 16px rgba(0, 0, 0, 0.35);
+}
+
+[data-baseweb="tab-panel"]:has(.gnoto-dark-board-anchor) {
+    background:
+        radial-gradient(circle at 12% 8%, rgba(56, 189, 248, 0.11) 0%, transparent 34%),
+        radial-gradient(circle at 88% 14%, rgba(16, 185, 129, 0.08) 0%, transparent 32%),
+        radial-gradient(circle at 50% 96%, rgba(167, 139, 250, 0.08) 0%, transparent 40%),
+        #050507 !important;
+    border: 1px solid rgba(255, 255, 255, 0.10) !important;
+    border-radius: 18px !important;
+    padding: 24px 26px 30px 26px !important;
+    margin-top: 10px !important;
+    box-shadow: 0 24px 64px rgba(0, 0, 0, 0.55) !important;
+    color: #f1f5f9 !important;
+}
+
+[data-baseweb="tab-panel"]:has(.gnoto-dark-board-anchor) h1,
+[data-baseweb="tab-panel"]:has(.gnoto-dark-board-anchor) h2,
+[data-baseweb="tab-panel"]:has(.gnoto-dark-board-anchor) h3,
+[data-baseweb="tab-panel"]:has(.gnoto-dark-board-anchor) h4,
+[data-baseweb="tab-panel"]:has(.gnoto-dark-board-anchor) h5 {
+    color: #f8fafc !important;
+    letter-spacing: 0.7px;
+}
+
+[data-baseweb="tab-panel"]:has(.gnoto-dark-board-anchor) p,
+[data-baseweb="tab-panel"]:has(.gnoto-dark-board-anchor) label,
+[data-baseweb="tab-panel"]:has(.gnoto-dark-board-anchor) li,
+[data-baseweb="tab-panel"]:has(.gnoto-dark-board-anchor) [data-testid="stWidgetLabel"] * {
+    color: #cbd5e1 !important;
+}
+
+[data-baseweb="tab-panel"]:has(.gnoto-dark-board-anchor) [data-testid="stCaptionContainer"] p {
+    color: #94a3b8 !important;
+}
+
+[data-baseweb="tab-panel"]:has(.gnoto-dark-board-anchor) [data-testid="stPlotlyChart"] {
+    background: #0b0c10 !important;
+    border: 1px solid rgba(255, 255, 255, 0.08) !important;
+    border-radius: 14px !important;
+    padding: 6px !important;
+    box-shadow: 0 10px 30px rgba(0, 0, 0, 0.45);
+}
+
+[data-baseweb="tab-panel"]:has(.gnoto-dark-board-anchor) div.stDownloadButton > button {
+    background: linear-gradient(135deg, #0d1017, #131824) !important;
+    color: #f8fafc !important;
+    border: 1px solid rgba(56, 189, 248, 0.38) !important;
+    border-radius: 10px !important;
+    box-shadow: 0 6px 20px rgba(0, 0, 0, 0.45) !important;
+}
+[data-baseweb="tab-panel"]:has(.gnoto-dark-board-anchor) div.stDownloadButton > button:hover {
+    border-color: #38bdf8 !important;
+    background: linear-gradient(135deg, #0f172a, #162236) !important;
+    color: #ffffff !important;
+}
+
+[data-baseweb="tab-panel"]:has(.gnoto-dark-board-anchor) [data-testid="stFileUploader"] section {
+    background: #0b0c10 !important;
+    border: 1px dashed rgba(56, 189, 248, 0.35) !important;
+    border-radius: 12px !important;
+    color: #cbd5e1 !important;
+}
+[data-baseweb="tab-panel"]:has(.gnoto-dark-board-anchor) [data-testid="stFileUploader"] button {
+    background: #141824 !important;
+    color: #f8fafc !important;
+    border: 1px solid rgba(255, 255, 255, 0.16) !important;
+}
+[data-baseweb="tab-panel"]:has(.gnoto-dark-board-anchor) [data-testid="stExpander"] {
+    background: #0b0c10 !important;
+    border: 1px solid rgba(255, 255, 255, 0.10) !important;
+    border-radius: 12px !important;
+}
+[data-baseweb="tab-panel"]:has(.gnoto-dark-board-anchor) [data-testid="stExpander"] summary,
+[data-baseweb="tab-panel"]:has(.gnoto-dark-board-anchor) [data-testid="stExpander"] summary * {
+    color: #e2e8f0 !important;
+}
+
+/* Obsidian Executive Hero Banner */
+.dark-hero {
+    background: linear-gradient(135deg, rgba(14, 17, 25, 0.96), rgba(7, 8, 12, 0.98));
+    border: 1px solid rgba(255, 255, 255, 0.10);
+    border-top: 2px solid #38bdf8;
+    border-radius: 14px;
+    padding: 20px 24px;
+    margin-bottom: 18px;
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    flex-wrap: wrap;
+    gap: 12px;
+    box-shadow: 0 12px 34px rgba(0, 0, 0, 0.50);
+}
+.dark-hero-kicker {
+    font-family: 'JetBrains Mono', monospace;
+    font-size: 0.70rem;
+    letter-spacing: 1.4px;
+    text-transform: uppercase;
+    color: #38bdf8;
+    margin-bottom: 4px;
+}
+.dark-hero-title {
+    font-family: 'Chakra Petch', sans-serif;
+    font-size: 1.62rem;
+    font-weight: 700;
+    letter-spacing: 0.8px;
+    color: #ffffff;
+    margin: 0;
+    line-height: 1.15;
+}
+.dark-hero-sub {
+    color: #94a3b8;
+    font-size: 0.84rem;
+    margin-top: 5px;
+}
+.dark-hero-pills {
+    display: flex;
+    gap: 8px;
+    flex-wrap: wrap;
+}
+.dark-pill {
+    font-family: 'JetBrains Mono', monospace;
+    font-size: 0.72rem;
+    font-weight: 600;
+    padding: 5px 11px;
+    border-radius: 999px;
+    background: rgba(56, 189, 248, 0.10);
+    border: 1px solid rgba(56, 189, 248, 0.35);
+    color: #7dd3fc;
+    text-transform: uppercase;
+    letter-spacing: 0.5px;
+}
+.dark-pill-emerald {
+    background: rgba(16, 185, 129, 0.12);
+    border-color: rgba(16, 185, 129, 0.40);
+    color: #6ee7b7;
+}
+
+/* Obsidian KPI Cards */
+.dark-kpi-card {
+    background: linear-gradient(180deg, #0d0f15 0%, #08090d 100%);
+    border: 1px solid rgba(255, 255, 255, 0.09);
+    border-top: 2px solid var(--kpi-accent, #38bdf8);
+    border-radius: 13px;
+    padding: 15px 17px;
+    min-height: 114px;
+    box-shadow: 0 10px 28px rgba(0, 0, 0, 0.48);
+    transition: border-color 0.2s ease, transform 0.2s ease;
+}
+.dark-kpi-card:hover {
+    border-color: rgba(255, 255, 255, 0.22);
+    transform: translateY(-2px);
+}
+.dark-kpi-label {
+    font-family: 'Chakra Petch', sans-serif;
+    color: #94a3b8;
+    font-size: 0.71rem;
+    text-transform: uppercase;
+    letter-spacing: 1.0px;
+    font-weight: 600;
+}
+.dark-kpi-value {
+    font-family: 'Chakra Petch', sans-serif;
+    color: #ffffff;
+    font-size: 1.48rem;
+    font-weight: 700;
+    margin-top: 7px;
+    letter-spacing: 0.4px;
+}
+.dark-kpi-sub {
+    color: var(--kpi-accent, #38bdf8);
+    font-family: 'JetBrains Mono', monospace;
+    font-size: 0.72rem;
+    margin-top: 6px;
+}
+
+/* Obsidian Toolchain Cards */
+.dark-tool-card {
+    background: #0a0b10;
+    border: 1px solid rgba(255, 255, 255, 0.08);
+    border-left: 3px solid var(--tool-accent, #38bdf8);
+    border-radius: 10px;
+    padding: 11px 13px;
+    min-height: 92px;
+    margin-bottom: 8px;
+    box-shadow: 0 6px 18px rgba(0, 0, 0, 0.35);
+}
+.dark-tool-layer {
+    font-family: 'JetBrains Mono', monospace;
+    font-size: 0.65rem;
+    color: var(--tool-accent, #38bdf8);
+    text-transform: uppercase;
+    letter-spacing: 0.8px;
+}
+.dark-tool-name {
+    font-family: 'Chakra Petch', sans-serif;
+    font-size: 0.90rem;
+    font-weight: 700;
+    color: #f8fafc;
+    margin-top: 3px;
+}
+.dark-tool-role {
+    font-size: 0.75rem;
+    color: #94a3b8;
+    margin-top: 4px;
+    line-height: 1.35;
+}
+
+/* Obsidian Callout & Status Cards */
+.dark-callout {
+    background: rgba(14, 18, 28, 0.92);
+    border: 1px solid rgba(56, 189, 248, 0.25);
+    border-left: 3px solid #38bdf8;
+    border-radius: 11px;
+    padding: 13px 16px;
+    margin: 12px 0 18px 0;
+    font-size: 0.84rem;
+    color: #cbd5e1;
+    line-height: 1.5;
+}
+.dark-callout b, .dark-callout strong {
+    color: #f8fafc;
+}
+.dark-callout code {
+    background: rgba(56, 189, 248, 0.14);
+    color: #7dd3fc;
+    padding: 1px 6px;
+    border-radius: 4px;
+    font-size: 0.80rem;
+}
+.dark-callout-amber {
+    border-color: rgba(245, 158, 11, 0.32);
+    border-left-color: #f59e0b;
+}
+.dark-callout-amber code {
+    background: rgba(245, 158, 11, 0.15);
+    color: #fcd34d;
+}
+.dark-section-label {
+    font-family: 'Chakra Petch', sans-serif;
+    font-size: 0.82rem;
+    font-weight: 700;
+    letter-spacing: 1.2px;
+    text-transform: uppercase;
+    color: #94a3b8;
+    margin: 18px 0 10px 0;
+    padding-bottom: 6px;
+    border-bottom: 1px solid rgba(255, 255, 255, 0.08);
+}
+
+/* Obsidian Executive Table */
+.dark-table-wrap {
+    width: 100%;
+    overflow-x: auto;
+    background: #090a0f;
+    border: 1px solid rgba(255, 255, 255, 0.10);
+    border-radius: 13px;
+    box-shadow: 0 10px 30px rgba(0, 0, 0, 0.45);
+    margin-bottom: 14px;
+}
+.dark-summary-table {
+    width: 100%;
+    border-collapse: collapse;
+    font-family: 'IBM Plex Sans', sans-serif;
+    font-size: 0.82rem;
+    color: #e2e8f0;
+}
+.dark-summary-table thead th {
+    background: #0f121a;
+    color: #94a3b8;
+    font-family: 'Chakra Petch', sans-serif;
+    font-size: 0.72rem;
+    letter-spacing: 0.7px;
+    text-transform: uppercase;
+    text-align: left;
+    padding: 11px 12px;
+    border-bottom: 1px solid rgba(255, 255, 255, 0.10);
+    white-space: nowrap;
+}
+.dark-summary-table tbody td {
+    padding: 10px 12px;
+    border-bottom: 1px solid rgba(255, 255, 255, 0.05);
+    white-space: nowrap;
+}
+.dark-summary-table tbody tr:hover {
+    background: rgba(56, 189, 248, 0.06);
+}
+.dark-summary-table .org-cell {
+    color: #ffffff;
+    font-weight: 600;
+}
+.dark-summary-table .num-cell {
+    font-family: 'JetBrains Mono', monospace;
+    text-align: center;
+}
+.dark-summary-table .num-zero {
+    color: #475569;
+    font-family: 'JetBrains Mono', monospace;
+}
+.dark-summary-table .resc-active {
+    color: #7dd3fc;
+    font-family: 'JetBrains Mono', monospace;
+    font-size: 0.78rem;
+}
+.pill-cyan, .pill-emerald, .pill-amber, .pill-rose, .pill-violet {
+    display: inline-block;
+    min-width: 24px;
+    padding: 2px 8px;
+    border-radius: 999px;
+    font-family: 'JetBrains Mono', monospace;
+    font-size: 0.74rem;
+    font-weight: 600;
+    text-align: center;
+}
+.pill-cyan    { background: rgba(56, 189, 248, 0.16); color: #38bdf8; border: 1px solid rgba(56, 189, 248, 0.40); }
+.pill-emerald { background: rgba(16, 185, 129, 0.16); color: #34d399; border: 1px solid rgba(16, 185, 129, 0.40); }
+.pill-amber   { background: rgba(245, 158, 11, 0.16); color: #fbbf24; border: 1px solid rgba(245, 158, 11, 0.40); }
+.pill-rose    { background: rgba(251, 113, 133, 0.16); color: #fb7185; border: 1px solid rgba(251, 113, 133, 0.40); }
+.pill-violet  { background: rgba(167, 139, 250, 0.16); color: #c4b5fd; border: 1px solid rgba(167, 139, 250, 0.40); }
 </style>
+
 """
 st.markdown(CLEANROOM_CSS, unsafe_allow_html=True)
 
@@ -1632,7 +1963,7 @@ with tab1:
                 margin=dict(l=12, r=12, t=42, b=12),
                 xaxis=dict(range=[0, 116], gridcolor="rgba(148,163,184,0.3)"),
             )
-            st.plotly_chart(fig_cons, use_container_width=True)
+            st.plotly_chart(fig_cons, use_container_width=True, key="tab1_kegg_bar")
 
 
 # ==============================================================================
@@ -1763,7 +2094,7 @@ with tab2:
                 height=320,
                 margin=dict(l=10, r=10, t=40, b=10),
             )
-            st.plotly_chart(fig_hm, use_container_width=True)
+            st.plotly_chart(fig_hm, use_container_width=True, key="tab2_align_heatmap")
 
         with am2:
             st.markdown("**ALIGNMENT TELEMETRY (COVERAGE, GAPS & COMPLETENESS)**")
@@ -1904,7 +2235,7 @@ with tab3:
                     yaxis=dict(showticklabels=False),
                     legend=dict(orientation="h", y=-0.4),
                 )
-                st.plotly_chart(fig_gen, use_container_width=True)
+                st.plotly_chart(fig_gen, use_container_width=True, key="tab3_phage_map")
 
             with st.expander("VIEW ALL ANNOTATED FEATURES & CANDIDATE FUNCTIONAL ASSETS"):
                 st.write(f"**Lysis-Associated ({len(ps['useful']['lysis_endolysin'])}):** {', '.join(ps['useful']['lysis_endolysin'][:8]) or 'None annotated'}")
@@ -2254,14 +2585,15 @@ with tab6:
         st.markdown("")
         cm_col, met_col = st.columns([1.05, 1.15])
         with cm_col:
-            st.plotly_chart(gnoto_dashboard.build_confusion_matrix_fig(sc["confusion_matrix"]), use_container_width=True)
+            st.plotly_chart(gnoto_dashboard.build_confusion_matrix_fig(sc["confusion_matrix"]), use_container_width=True, key="tab6_confusion_matrix")
         with met_col:
             st.markdown("**PER-BUCKET SENSITIVITY, SPECIFICITY & PRECISION**")
             st.dataframe(sc["bucket_metrics"], use_container_width=True, hide_index=True)
             st.caption(
-                "Methodological note: In Gnoto v2.0.0, `SPLIT_ORF` requires total query coverage `qcovs >= 80%` and `qcovhsp < 85%`. "
-                "A 1 bp frameshift keeps both halves of the gene (`SPLIT_ORF`), whereas a single-piece 30%/60% deletion truncation drops "
-                "`qcovs` below 80% and lands in `WEAK_HIT` (still correctly excluded from rescue)."
+                "Methodological notes: (1) Gnoto v2.1.1 evaluates `CONTIG_BREAK` (<=75 bp from a contig edge) BEFORE `SPLIT_ORF` so "
+                "unrelated background hits on long contigs cannot inflate `qcovs` and hijack real contig-edge breaks. "
+                "(2) Under `-evalue 10` on a multi-Mbp chromosome, a `clean_deletion` typically returns filtered noise (`WEAK_HIT`) or unmasks a native "
+                "genome paralog (`DIVERGENT`, e.g., PAO1 `dctA` 50%-ID paralog) rather than literal 0 BLAST rows (`NO_HIT`); both are correctly excluded from rescue."
             )
 
         if not sc["failures"].empty:
@@ -2278,6 +2610,7 @@ with tab6:
             file_name=f"Gnoto_Phase2_Predictions_{datetime.date.today()}.csv",
             mime="text/csv",
             use_container_width=True,
+            key="tab6_dl_predictions",
         )
         dl2.download_button(
             "DOWNLOAD CONFUSION MATRIX (.CSV)",
@@ -2285,6 +2618,7 @@ with tab6:
             file_name=f"Gnoto_Phase2_ConfusionMatrix_{datetime.date.today()}.csv",
             mime="text/csv",
             use_container_width=True,
+            key="tab6_dl_cm",
         )
         dl3.download_button(
             "DOWNLOAD PHASE 2 REPORT (.MD)",
@@ -2292,20 +2626,17 @@ with tab6:
             file_name=f"Gnoto_Phase2_ControlReport_{datetime.date.today()}.md",
             mime="text/markdown",
             use_container_width=True,
+            key="tab6_dl_report",
         )
 
 
 # ==============================================================================
-# TAB 7: VISUAL RESEARCH SUMMARY BOARD
+# TAB 7: OBSIDIAN BLACK RESEARCH SUMMARY BOARD
 # ==============================================================================
 with tab7:
-    st.markdown("#### RESEARCH SUMMARY VISUAL BOARD — MULTI-SPECIES AUDIT & VALIDATION OVERVIEW")
-    st.caption(
-        "Executive visual summary of species scanned, toolchain used, genes rescued, rescue mechanisms, and Phase 2 control performance. "
-        "Turn off the Animated Molecular Backdrop in the sidebar for crisp thesis figures and presentation screenshots."
-    )
+    st.markdown('<div class="gnoto-dark-board-anchor"></div>', unsafe_allow_html=True)
 
-    src_col1, src_col2 = st.columns([1.8, 1.2])
+    src_col1, src_col2 = st.columns([1.85, 1.15])
     board_source = src_col1.radio(
         "Summary Data Source",
         [
@@ -2314,8 +2645,9 @@ with tab7:
             "Upload Gnoto Export (.ZIP or .CSV)",
         ],
         horizontal=True,
+        key="tab7_board_source",
     )
-    show_post_rescue_hm = src_col2.toggle("Heatmap: Show Post-tBLASTn Rescue Values", value=True)
+    show_post_rescue_hm = src_col2.toggle("Heatmap: Post-tBLASTn Rescue View", value=True, key="tab7_post_rescue_toggle")
 
     board_bundle = None
     if board_source == "Verified 6-Pathogen Baseline (221 Genomes, Dec 23 Sweep)":
@@ -2361,7 +2693,11 @@ with tab7:
                 source_label=f"Active Single-Organism Session ({st.session_state['target_organism']})",
             )
         else:
-            st.info("No live scan in this session yet — run **RUN EVERYTHING**, **SCAN ALL 6 PRESETS**, or switch to the **Verified 6-Pathogen Baseline**.")
+            st.markdown(
+                '<div class="dark-callout">No live scan in this session yet — run <b>RUN EVERYTHING</b>, '
+                '<b>SCAN ALL 6 PRESETS</b>, or switch to the <b>Verified 6-Pathogen Baseline</b> above.</div>',
+                unsafe_allow_html=True,
+            )
 
     else:
         u1, u2, u3 = st.columns(3)
@@ -2380,108 +2716,165 @@ with tab7:
         elif st.session_state.get("summary_uploaded_bundle") is not None:
             board_bundle = st.session_state["summary_uploaded_bundle"]
         else:
-            st.info("Upload a Gnoto export ZIP or CSVs above to render your custom Research Summary Board.")
+            st.markdown(
+                '<div class="dark-callout">Upload a Gnoto export <code>.ZIP</code> or summary <code>.CSV</code> '
+                'files above to render your custom obsidian research board.</div>',
+                unsafe_allow_html=True,
+            )
 
     if board_bundle and not board_bundle["species_df"].empty:
         sp_df = board_bundle["species_df"]
         gm_df = board_bundle["gene_df"]
         kpis = gnoto_dashboard.compute_board_kpis(sp_df)
 
-        st.caption(f"**Active Summary Source:** {board_bundle['source_label']}")
+        # Obsidian Executive Hero Banner
+        st.markdown(
+            f"""
+            <div class="dark-hero">
+                <div>
+                    <div class="dark-hero-kicker">GNOTO RESEARCH COMMAND BOARD &bull; {board_bundle["source_label"]}</div>
+                    <div class="dark-hero-title">MULTI-SPECIES GENOME AUDIT &amp; RESCUE SUMMARY</div>
+                    <div class="dark-hero-sub">
+                        Consolidated overview of species audited, bioinformatics toolchain, genes rescued, rescue mechanisms, and Phase 2 control validation.
+                    </div>
+                </div>
+                <div class="dark-hero-pills">
+                    <span class="dark-pill">{kpis["n_species"]} Species</span>
+                    <span class="dark-pill">{kpis["total_genomes"]} Genomes</span>
+                    <span class="dark-pill dark-pill-emerald">{kpis["total_rescued"]} Rescued</span>
+                    <span class="dark-pill dark-pill-emerald">{kpis["total_fail"]} FAIL</span>
+                </div>
+            </div>
+            """,
+            unsafe_allow_html=True,
+        )
 
-        # Executive KPI Ribbon (5 Cleanroom Cards)
+        # Executive KPI Ribbon (5 Obsidian Cards with Luminous Top Accents)
         b1, b2, b3, b4, b5 = st.columns(5)
         b1.markdown(
-            f'<div class="metric-card"><div class="metric-label">Species Audited</div>'
-            f'<div class="metric-value">{kpis["n_species"]}</div>'
-            f'<div class="metric-sub">{kpis["total_genomes"]} KEGG genomes</div></div>',
+            f'<div class="dark-kpi-card" style="--kpi-accent:#38bdf8;">'
+            f'<div class="dark-kpi-label">Species Audited</div>'
+            f'<div class="dark-kpi-value">{kpis["n_species"]}</div>'
+            f'<div class="dark-kpi-sub">{kpis["total_genomes"]} KEGG genomes</div></div>',
             unsafe_allow_html=True,
         )
         b2.markdown(
-            f'<div class="metric-card"><div class="metric-label">Missing Calls Audited</div>'
-            f'<div class="metric-value">{kpis["total_searched"]}</div>'
-            f'<div class="metric-sub">Reclassified vs legacy: {kpis["reclassified"]}</div></div>',
+            f'<div class="dark-kpi-card" style="--kpi-accent:#60a5fa;">'
+            f'<div class="dark-kpi-label">Missing Calls Audited</div>'
+            f'<div class="dark-kpi-value">{kpis["total_searched"]}</div>'
+            f'<div class="dark-kpi-sub">Reclassified vs legacy: {kpis["reclassified"]}</div></div>',
             unsafe_allow_html=True,
         )
         b3.markdown(
-            f'<div class="metric-card"><div class="metric-label">Genes Rescued</div>'
-            f'<div class="metric-value">{kpis["total_rescued"]}</div>'
-            f'<div class="metric-sub">Short ORF: {kpis["short_orf_rescued"]} | Std: {kpis["std_orf_rescued"]}</div></div>',
+            f'<div class="dark-kpi-card" style="--kpi-accent:#10b981;">'
+            f'<div class="dark-kpi-label">Genes Rescued</div>'
+            f'<div class="dark-kpi-value">{kpis["total_rescued"]}</div>'
+            f'<div class="dark-kpi-sub">Short ORF: {kpis["short_orf_rescued"]} | Std: {kpis["std_orf_rescued"]}</div></div>',
             unsafe_allow_html=True,
         )
         b4.markdown(
-            f'<div class="metric-card"><div class="metric-label">Split / Edge / Paralog</div>'
-            f'<div class="metric-value">{kpis["split_orf"]} / {kpis["contig_break"]} / {kpis["divergent"]}</div>'
-            f'<div class="metric-sub">SPLIT | CONTIG_BREAK | DIVERGENT</div></div>',
+            f'<div class="dark-kpi-card" style="--kpi-accent:#f59e0b;">'
+            f'<div class="dark-kpi-label">Split / Edge / Paralog</div>'
+            f'<div class="dark-kpi-value">{kpis["split_orf"]} / {kpis["contig_break"]} / {kpis["divergent"]}</div>'
+            f'<div class="dark-kpi-sub">SPLIT | CONTIG_BREAK | DIVERGENT</div></div>',
             unsafe_allow_html=True,
         )
         b5.markdown(
-            f'<div class="metric-card"><div class="metric-label">Verification Gate</div>'
-            f'<div class="metric-value">{kpis["total_fail"]} FAIL / {kpis["total_warn"]} WARN</div>'
-            f'<div class="metric-sub">{kpis["total_pass"]} PASS checks</div></div>',
+            f'<div class="dark-kpi-card" style="--kpi-accent:#a78bfa;">'
+            f'<div class="dark-kpi-label">Verification Gate</div>'
+            f'<div class="dark-kpi-value">{kpis["total_fail"]} FAIL / {kpis["total_warn"]} WARN</div>'
+            f'<div class="dark-kpi-sub">{kpis["total_pass"]} PASS checks</div></div>',
             unsafe_allow_html=True,
         )
 
-        st.markdown("")
         if kpis["contig_break"] == 0:
-            st.info(
-                "STRUCTURAL ZERO NOTE: `CONTIG_BREAK = 0` across complete KEGG assemblies reflects the absence of contig fragmentation "
-                "in complete single-replicon genomes rather than evidence against assembly breaks. Validate edge-break sensitivity in Tab 06 "
-                "(Synthetic Controls) and measure fragmentation on draft/complete BioSample pairs in Phase 4."
+            st.markdown(
+                '<div class="dark-callout">'
+                '<b>STRUCTURAL ZERO NOTE:</b> <code>CONTIG_BREAK = 0</code> across complete KEGG assemblies reflects the absence of contig '
+                'fragmentation in single-replicon genomes rather than evidence against assembly breaks. Validate edge-break sensitivity in '
+                '<b>Tab 06 (Synthetic Controls)</b> and measure real fragmentation on draft/complete BioSample pairs in Phase 4.'
+                '</div>',
+                unsafe_allow_html=True,
             )
 
         # Toolchain Strip
-        st.markdown("##### INTEGRATED BIOINFORMATICS TOOLCHAIN")
+        st.markdown('<div class="dark-section-label">Integrated Bioinformatics Toolchain</div>', unsafe_allow_html=True)
         tcols = st.columns(len(gnoto_dashboard.TOOLCHAIN_ITEMS))
         for col, item in zip(tcols, gnoto_dashboard.TOOLCHAIN_ITEMS):
             col.markdown(
-                f'<div class="tool-card">'
-                f'<div class="tool-layer">{item["Layer"]}</div>'
-                f'<div class="tool-name">{item["Tool"]}</div>'
-                f'<div class="tool-role">{item["Role"]}</div>'
+                f'<div class="dark-tool-card" style="--tool-accent:{item["Accent"]};">'
+                f'<div class="dark-tool-layer">{item["Layer"]}</div>'
+                f'<div class="dark-tool-name">{item["Tool"]}</div>'
+                f'<div class="dark-tool-role">{item["Role"]}</div>'
                 f'</div>',
                 unsafe_allow_html=True,
             )
 
-        # Visual Row 1: Outcomes by Species + Species x Gene Heatmap
+        # Visual Row 1: Outcomes by Species + Species x Gene Heatmap (Obsidian Dark Mode)
+        st.markdown('<div class="dark-section-label">Rescue Landscapes &amp; Mechanism Distribution</div>', unsafe_allow_html=True)
         v1, v2 = st.columns([1.05, 1.15])
         with v1:
-            st.plotly_chart(gnoto_dashboard.build_outcomes_by_species_fig(sp_df), use_container_width=True)
+            st.plotly_chart(
+                gnoto_dashboard.build_outcomes_by_species_fig(sp_df, dark_mode=True),
+                use_container_width=True,
+                key="tab7_outcomes_species",
+            )
         with v2:
             if not gm_df.empty:
                 st.plotly_chart(
-                    gnoto_dashboard.build_conservation_heatmap_fig(gm_df, show_post_rescue=show_post_rescue_hm),
+                    gnoto_dashboard.build_conservation_heatmap_fig(gm_df, show_post_rescue=show_post_rescue_hm, dark_mode=True),
                     use_container_width=True,
+                    key="tab7_conservation_heatmap",
                 )
 
-        # Visual Row 2: Mechanism Donut + Phase 2 Synthetic Controls Live Link
+        # Visual Row 2: Mechanism Donut + Phase 2 Synthetic Controls Live Link (Obsidian Dark Mode)
         v3, v4 = st.columns([1.0, 1.15])
         with v3:
-            st.plotly_chart(gnoto_dashboard.build_mechanism_donut_fig(kpis), use_container_width=True)
+            st.plotly_chart(
+                gnoto_dashboard.build_mechanism_donut_fig(kpis, dark_mode=True),
+                use_container_width=True,
+                key="tab7_mechanism_donut",
+            )
         with v4:
             ctrl_df_dash = st.session_state.get("controls_df")
             ctrl_sc = gnoto_controls.compute_control_scorecard(ctrl_df_dash) if (ctrl_df_dash is not None and not ctrl_df_dash.empty) else None
             if ctrl_sc and ctrl_sc["n_cases"] > 0:
-                st.plotly_chart(gnoto_dashboard.build_confusion_matrix_fig(ctrl_sc["confusion_matrix"]), use_container_width=True)
-                st.caption(
-                    f"Phase 2 Controls ({ctrl_sc['n_cases']} cases): Rescue Sensitivity {ctrl_sc['rescue_sensitivity_pct']}% | "
-                    f"Rescue Specificity {ctrl_sc['rescue_specificity_pct']}% | Exact Accuracy {ctrl_sc['exact_accuracy_pct']}%"
+                st.plotly_chart(
+                    gnoto_dashboard.build_confusion_matrix_fig(ctrl_sc["confusion_matrix"], dark_mode=True),
+                    use_container_width=True,
+                    key="tab7_confusion_matrix",
+                )
+                r3_msg = f" | Rule-of-3 95% Bound: &lt;{ctrl_sc['rule_of_three_upper_95_pct']}%" if ctrl_sc["rule_of_three_upper_95_pct"] is not None else ""
+                st.markdown(
+                    f'<div class="dark-callout" style="margin-top:8px;">'
+                    f'<b>Phase 2 Controls ({ctrl_sc["n_cases"]} cases):</b> '
+                    f'Rescue Sensitivity <code>{ctrl_sc["rescue_sensitivity_pct"]}%</code> | '
+                    f'Rescue Specificity <code>{ctrl_sc["rescue_specificity_pct"]}%</code> | '
+                    f'Exact 7-Bucket Accuracy <code>{ctrl_sc["exact_accuracy_pct"]}%</code>{r3_msg}'
+                    f'</div>',
+                    unsafe_allow_html=True,
                 )
             else:
-                st.markdown("##### PHASE 2 THRESHOLD VALIDATION STATUS")
-                st.warning(
-                    "No Phase 2 synthetic control dataset is loaded in this session yet. "
-                    "Open **Tab 06 (SYNTHETIC CONTROLS)** to run a live perturbation test or upload your 300-case `phase2_predictions.csv` — "
-                    "the confusion matrix and sensitivity/specificity scorecard will appear right here automatically."
-                )
                 st.markdown(
-                    "- **Thresholds Audited:** `>=70%` identity, `>=85%` best-HSP coverage, `<=75 bp` contig-edge limit, `E <= 1e-3` (short ORF / divergent)\n"
-                    "- **Perturbations Tested:** Intact, Clean Deletion, 30%/60% Truncation, Contig-Edge Break, 1 bp Frameshift, Divergent Paralog"
+                    '<div class="dark-callout dark-callout-amber" style="margin-top:0; min-height:370px; display:flex; flex-direction:column; justify-content:center;">'
+                    '<div style="font-family:Chakra Petch,sans-serif; font-size:0.95rem; font-weight:700; color:#fbbf24; letter-spacing:0.8px; margin-bottom:10px;">'
+                    'PHASE 2 THRESHOLD VALIDATION — AWAITING CONTROL RUN</div>'
+                    '<p style="margin:0 0 12px 0; color:#cbd5e1;">No Phase 2 synthetic control dataset is loaded in this session yet. '
+                    'Open <b>Tab 06 (SYNTHETIC CONTROLS)</b> to run a live perturbation check or upload your 300-case '
+                    '<code>phase2_predictions.csv</code> — the obsidian confusion matrix and sensitivity/specificity scorecard will appear here automatically.</p>'
+                    '<div style="font-family:JetBrains Mono,monospace; font-size:0.76rem; color:#94a3b8; line-height:1.7;">'
+                    '&bull; Active Thresholds: <code>&ge;70%</code> ID &bull; <code>&ge;85%</code> Best-HSP Cov &bull; <code>&le;75 bp</code> Contig Edge (before SPLIT_ORF) &bull; <code>E &le; 1e-3</code><br>'
+                    '&bull; Perturbations: Intact &bull; Clean Deletion &bull; 30%/60% Truncation &bull; Contig-Edge Break &bull; 1 bp Frameshift &bull; Divergent Paralog'
+                    '</div></div>',
+                    unsafe_allow_html=True,
                 )
 
-        # Full Species Breakdown Table + Exports
-        st.markdown("##### PER-SPECIES AUDIT & RESCUE TABLE")
-        st.dataframe(sp_df, use_container_width=True, hide_index=True)
+        # Obsidian Styled Per-Species Audit Table
+        st.markdown('<div class="dark-section-label">Per-Species Audit &amp; Rescue Ledger</div>', unsafe_allow_html=True)
+        st.markdown(gnoto_dashboard.render_dark_species_table_html(sp_df), unsafe_allow_html=True)
+
+        with st.expander("Open Raw Interactive Data Table (Sort / Copy)", expanded=False):
+            st.dataframe(sp_df, use_container_width=True, hide_index=True)
 
         ex1, ex2 = st.columns(2)
         summary_md_txt = gnoto_dashboard.build_research_summary_markdown(
@@ -2493,6 +2886,7 @@ with tab7:
             file_name=f"Gnoto_Research_Summary_{datetime.date.today()}.md",
             mime="text/markdown",
             use_container_width=True,
+            key="tab7_dl_summary_md",
         )
         sheet1_csv_txt = gnoto_dashboard.export_sheet1_species_log_csv(sp_df, run_date=str(datetime.date.today()))
         ex2.download_button(
@@ -2501,8 +2895,8 @@ with tab7:
             file_name=f"Sheet1_Species_Run_Log_{datetime.date.today()}.csv",
             mime="text/csv",
             use_container_width=True,
+            key="tab7_dl_sheet1_csv",
         )
-
 
 st.markdown(
     f'<div style="text-align:center; color:#475569; font-family:\'Chakra Petch\',sans-serif; font-size:0.76rem; letter-spacing:0.6px; margin-top:26px; text-transform:uppercase;">'

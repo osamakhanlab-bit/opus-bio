@@ -1,14 +1,15 @@
-"""Gnoto v2.1 — Research Summary Visual Board Engine.
+"""Gnoto v2.2.0 — Obsidian Black Research Summary Visual Board Engine.
 
 Aggregates multi-species Gnoto sweeps (from live session/batch runs, uploaded Gnoto
 ZIP/CSV exports, or the verified 6-pathogen 221-genome baseline) alongside Phase 2
-synthetic control scorecards into publication-grade KPIs, Plotly figures, Sheet 1
-protocol logs, and an executive Markdown summary.
+synthetic control scorecards into publication-grade KPIs, Obsidian-Black Plotly figures,
+styled dark HTML summary tables, Sheet 1 protocol logs, and an executive Markdown summary.
 
 Zero Streamlit dependency so every calculation and chart builder is unit-testable offline.
 """
 from __future__ import annotations
 
+import html
 import io
 import zipfile
 from typing import Optional
@@ -17,9 +18,10 @@ import pandas as pd
 import plotly.express as px
 import plotly.graph_objects as go
 
-DASHBOARD_VERSION = "2.1.0"
+DASHBOARD_VERSION = "2.2.0"
 
-BUCKET_COLORS = {
+# Cleanroom Light Palette (used when dark_mode=False, e.g. Tab 06 light mode)
+BUCKET_COLORS_LIGHT = {
     "INTACT_SHORT_ORF": "#1d4ed8",      # Deep blue — short-ORF annotation rescue
     "INTACT_STANDARD_ORF": "#0284c7",   # Cyan-blue — standard-ORF rescue
     "SPLIT_ORF": "#d97706",             # Amber — frameshift / internal stop
@@ -28,6 +30,35 @@ BUCKET_COLORS = {
     "WEAK_HIT": "#94a3b8",              # Slate — noise / below-threshold
     "NO_HIT": "#cbd5e1",                # Light slate — true absence
 }
+
+# Luminous Obsidian Dark Palette (default for Tab 07 pitch-black Research Summary)
+BUCKET_COLORS_DARK = {
+    "INTACT_SHORT_ORF": "#38bdf8",      # Electric sky-cyan — short-ORF rescue
+    "INTACT_STANDARD_ORF": "#10b981",   # Luminous emerald — standard-ORF rescue
+    "SPLIT_ORF": "#f59e0b",             # Warm amber — frameshift / internal stop
+    "CONTIG_BREAK": "#fb7185",          # Coral rose — assembly contig edge break
+    "DIVERGENT": "#a78bfa",             # Soft neon violet — paralog excluded
+    "WEAK_HIT": "#475569",              # Graphite slate — filtered noise
+    "NO_HIT": "#1e293b",                # Deep charcoal — true absence
+}
+
+# Backward-compatible alias
+BUCKET_COLORS = BUCKET_COLORS_DARK
+
+DARK_HEATMAP_SCALE = [
+    [0.00, "#0b0d14"],
+    [0.20, "#111b2e"],
+    [0.50, "#0c4a6e"],
+    [0.80, "#0284c7"],
+    [1.00, "#38bdf8"],
+]
+
+DARK_CM_SCALE = [
+    [0.00, "#0b0d14"],
+    [0.30, "#12263f"],
+    [0.65, "#0369a1"],
+    [1.00, "#38bdf8"],
+]
 
 BUCKET_ORDER = [
     "INTACT_SHORT_ORF",
@@ -40,13 +71,13 @@ BUCKET_ORDER = [
 ]
 
 TOOLCHAIN_ITEMS = [
-    {"Tool": "NCBI Datasets v2", "Role": "Reference genomes, accessions & FASTA downloads", "Layer": "Genomics"},
-    {"Tool": "KEGG REST API", "Role": "Ortholog (KO) conservation across complete genomes", "Layer": "Pathways"},
-    {"Tool": "BacDive API v2", "Role": "Strain-tagged morphology, BSL & carbon phenotypes", "Layer": "Phenotype"},
-    {"Tool": "NCBI BLAST+ (tBLASTn)", "Role": "Six-frame DNA rescue & 7-bucket filter audit", "Layer": "Confirmation"},
-    {"Tool": "UniProt Cross-Check", "Role": "Independent locus product & length verification", "Layer": "Audit"},
-    {"Tool": "Phase 2 Controls", "Role": "In-silico perturbation sensitivity & specificity", "Layer": "Validation"},
-    {"Tool": "Primer3", "Role": "GC-balanced wet-lab PCR validation assays", "Layer": "Wet-Lab"},
+    {"Tool": "NCBI Datasets v2", "Role": "Reference genomes, accessions & FASTA downloads", "Layer": "Genomics", "Accent": "#38bdf8"},
+    {"Tool": "KEGG REST API", "Role": "Ortholog (KO) conservation across complete genomes", "Layer": "Pathways", "Accent": "#60a5fa"},
+    {"Tool": "BacDive API v2", "Role": "Strain-tagged morphology, BSL & carbon phenotypes", "Layer": "Phenotype", "Accent": "#10b981"},
+    {"Tool": "NCBI BLAST+ (tBLASTn)", "Role": "Six-frame DNA rescue & 7-bucket filter audit", "Layer": "Confirmation", "Accent": "#22d3ee"},
+    {"Tool": "UniProt Cross-Check", "Role": "Independent locus product & length verification", "Layer": "Audit", "Accent": "#a78bfa"},
+    {"Tool": "Phase 2 Controls", "Role": "In-silico perturbation sensitivity & specificity", "Layer": "Validation", "Accent": "#f59e0b"},
+    {"Tool": "Primer3", "Role": "GC-balanced wet-lab PCR validation assays", "Layer": "Wet-Lab", "Accent": "#fb7185"},
 ]
 
 # Verified 6-Pathogen 221-Genome Baseline (Gnoto v2.0.0 sweep, 2026-12-23 17:10 UTC)
@@ -155,13 +186,12 @@ BASELINE_GENE_MATRIX = [
 
 
 def load_verified_baseline() -> dict:
-    """Return the pre-loaded 6-pathogen, 221-genome Gnoto v2.0.0 baseline dataset."""
+    """Return the pre-loaded 6-pathogen, 221-genome Gnoto baseline dataset."""
     sp_df = pd.DataFrame(BASELINE_SPECIES_SUMMARY)
     gm_df = pd.DataFrame(
         BASELINE_GENE_MATRIX,
         columns=["Organism", "Gene", "KEGG_Conservation_%", "tBLASTn_Rescued", "tBLASTn_Split_ORF"],
     )
-    # Effective post-rescue % using genome counts
     gen_map = dict(zip(sp_df["Organism"], sp_df["KEGG_Genomes"]))
     gm_df["Effective_%"] = gm_df.apply(
         lambda r: round(min(100.0, r["KEGG_Conservation_%"] + 100.0 * r["tBLASTn_Rescued"] / max(gen_map.get(r["Organism"], 1), 1)), 1),
@@ -281,7 +311,6 @@ def build_summary_from_tables(
             fm = filter_map.get(org_s, {})
             vm = verify_map.get(org_s, {})
 
-            # Fallback bucket counts from KO table if filter_summary_df wasn't supplied
             intact_short = fm.get("INTACT_SHORT_ORF", 0)
             intact_std = fm.get("INTACT_STANDARD_ORF", 0)
             split_orf = fm.get("SPLIT_ORF", int(pd.to_numeric(grp.get("tBLASTn_Split_ORF", 0), errors="coerce").fillna(0).sum()))
@@ -389,45 +418,76 @@ def compute_board_kpis(species_df: pd.DataFrame) -> dict:
 
 
 # ---------------------------------------------------------------------------
-# Plotly Chart Builders (Cleanroom Glass Palette)
+# Plotly Chart Builders (Obsidian Black by default for Tab 07; Light optional)
 # ---------------------------------------------------------------------------
-def build_outcomes_by_species_fig(species_df: pd.DataFrame) -> go.Figure:
+def _theme_tokens(dark_mode: bool) -> dict:
+    if dark_mode:
+        return {
+            "paper_bg": "#0b0c10",
+            "plot_bg": "#06070a",
+            "font_color": "#e2e8f0",
+            "title_color": "#f8fafc",
+            "grid_color": "rgba(148, 163, 184, 0.12)",
+            "palette": BUCKET_COLORS_DARK,
+            "hm_scale": DARK_HEATMAP_SCALE,
+            "cm_scale": DARK_CM_SCALE,
+            "pie_line": "#06070a",
+            "bar_text": "#050507",
+        }
+    return {
+        "paper_bg": "rgba(255,255,255,0.82)",
+        "plot_bg": "rgba(248,250,252,0.88)",
+        "font_color": "#0f172a",
+        "title_color": "#0f172a",
+        "grid_color": "rgba(148, 163, 184, 0.28)",
+        "palette": BUCKET_COLORS_LIGHT,
+        "hm_scale": "Blues",
+        "cm_scale": "Blues",
+        "pie_line": "#ffffff",
+        "bar_text": "#ffffff",
+    }
+
+
+def build_outcomes_by_species_fig(species_df: pd.DataFrame, dark_mode: bool = True) -> go.Figure:
     fig = go.Figure()
     if species_df is None or species_df.empty:
         return fig
+    t = _theme_tokens(dark_mode)
     df = species_df.copy()
     for bucket in BUCKET_ORDER:
         if bucket in df.columns and df[bucket].sum() > 0:
+            txt_col = "#f8fafc" if (dark_mode and bucket in ("WEAK_HIT", "NO_HIT")) else t["bar_text"]
             fig.add_trace(go.Bar(
                 y=df["Organism"],
                 x=df[bucket],
                 name=bucket,
                 orientation="h",
-                marker_color=BUCKET_COLORS[bucket],
+                marker=dict(color=t["palette"][bucket], line=dict(color=t["plot_bg"], width=0.8)),
                 text=df[bucket].map(lambda v: str(int(v)) if v > 0 else ""),
                 textposition="inside",
+                insidetextfont=dict(color=txt_col, size=11, family="JetBrains Mono, monospace"),
             ))
     fig.update_layout(
         barmode="stack",
-        title="tBLASTn Missing-Genome Resolution by Species (7-Bucket Audit)",
-        paper_bgcolor="rgba(255,255,255,0.82)",
-        plot_bgcolor="rgba(248,250,252,0.88)",
-        font=dict(family="IBM Plex Sans, sans-serif", color="#0f172a"),
-        height=390,
-        margin=dict(l=14, r=14, t=48, b=36),
-        xaxis_title="Missing Genomes Evaluated by tBLASTn",
-        yaxis=dict(autorange="reversed"),
-        legend=dict(orientation="h", y=-0.22, x=0.0),
+        title=dict(text="tBLASTn Missing-Genome Resolution by Species (7-Bucket Audit)", font=dict(color=t["title_color"], size=14)),
+        paper_bgcolor=t["paper_bg"],
+        plot_bgcolor=t["plot_bg"],
+        font=dict(family="IBM Plex Sans, sans-serif", color=t["font_color"]),
+        height=400,
+        margin=dict(l=16, r=16, t=52, b=46),
+        xaxis=dict(title="Missing Genomes Evaluated by tBLASTn", gridcolor=t["grid_color"], zerolinecolor=t["grid_color"]),
+        yaxis=dict(autorange="reversed", gridcolor="rgba(0,0,0,0)"),
+        legend=dict(orientation="h", y=-0.24, x=0.0, font=dict(size=10, color=t["font_color"])),
     )
     return fig
 
 
-def build_conservation_heatmap_fig(gene_df: pd.DataFrame, show_post_rescue: bool = True) -> go.Figure:
+def build_conservation_heatmap_fig(gene_df: pd.DataFrame, show_post_rescue: bool = True, dark_mode: bool = True) -> go.Figure:
     if gene_df is None or gene_df.empty:
         return go.Figure()
+    t = _theme_tokens(dark_mode)
     val_col = "Effective_%" if (show_post_rescue and "Effective_%" in gene_df.columns) else "KEGG_Conservation_%"
     piv = gene_df.pivot_table(index="Organism", columns="Gene", values=val_col, aggfunc="first")
-    # Build informative cell text showing rescues (+N) or split ORFs (S)
     text_piv = pd.DataFrame("", index=piv.index, columns=piv.columns)
     for _, r in gene_df.iterrows():
         org, g = r["Organism"], r["Gene"]
@@ -446,11 +506,13 @@ def build_conservation_heatmap_fig(gene_df: pd.DataFrame, show_post_rescue: bool
         y=list(piv.index),
         text=text_piv.values,
         texttemplate="%{text}",
-        textfont=dict(size=11),
-        colorscale="Blues",
+        textfont=dict(size=10, family="JetBrains Mono, monospace"),
+        colorscale=t["hm_scale"],
         zmin=0,
         zmax=100,
-        colorbar=dict(title="%"),
+        xgap=2,
+        ygap=2,
+        colorbar=dict(title="%", tickfont=dict(color=t["font_color"]), titlefont=dict(color=t["font_color"])),
     ))
     title = (
         "Species x Gene Presence After tBLASTn Rescue (+N Rescued, S = Split ORF)"
@@ -458,18 +520,19 @@ def build_conservation_heatmap_fig(gene_df: pd.DataFrame, show_post_rescue: bool
         else "Species x Gene Baseline KEGG Annotation Presence (%)"
     )
     fig.update_layout(
-        title=title,
-        paper_bgcolor="rgba(255,255,255,0.82)",
-        plot_bgcolor="rgba(248,250,252,0.88)",
-        font=dict(family="IBM Plex Sans, sans-serif", color="#0f172a"),
-        height=390,
-        margin=dict(l=14, r=14, t=48, b=24),
+        title=dict(text=title, font=dict(color=t["title_color"], size=14)),
+        paper_bgcolor=t["paper_bg"],
+        plot_bgcolor=t["plot_bg"],
+        font=dict(family="IBM Plex Sans, sans-serif", color=t["font_color"]),
+        height=400,
+        margin=dict(l=16, r=16, t=52, b=28),
         yaxis=dict(autorange="reversed"),
     )
     return fig
 
 
-def build_mechanism_donut_fig(kpis: dict) -> go.Figure:
+def build_mechanism_donut_fig(kpis: dict, dark_mode: bool = True) -> go.Figure:
+    t = _theme_tokens(dark_mode)
     labels = []
     values = []
     colors = []
@@ -486,42 +549,123 @@ def build_mechanism_donut_fig(kpis: dict) -> go.Figure:
         if val > 0:
             labels.append(lbl)
             values.append(val)
-            colors.append(BUCKET_COLORS[lbl])
+            colors.append(t["palette"][lbl])
     fig = go.Figure(data=[go.Pie(
         labels=labels,
         values=values,
-        hole=0.52,
-        marker=dict(colors=colors, line=dict(color="#ffffff", width=2)),
+        hole=0.58,
+        marker=dict(colors=colors, line=dict(color=t["pie_line"], width=2.5)),
         textinfo="label+value",
+        textfont=dict(size=11, color=t["font_color"], family="JetBrains Mono, monospace"),
     )])
     fig.update_layout(
-        title=f"Mechanism Breakdown Across {kpis.get('total_searched', 0)} Evaluated Missing Calls",
-        paper_bgcolor="rgba(255,255,255,0.82)",
-        font=dict(family="IBM Plex Sans, sans-serif", color="#0f172a"),
-        height=360,
-        margin=dict(l=12, r=12, t=46, b=16),
+        title=dict(text=f"Mechanism Breakdown Across {kpis.get('total_searched', 0)} Evaluated Missing Calls", font=dict(color=t["title_color"], size=14)),
+        paper_bgcolor=t["paper_bg"],
+        font=dict(family="IBM Plex Sans, sans-serif", color=t["font_color"]),
+        height=370,
+        margin=dict(l=16, r=16, t=50, b=20),
         showlegend=False,
+        annotations=[dict(
+            text=f"<b>{kpis.get('total_rescued', 0)}</b><br><span style='font-size:11px'>RESCUED</span>",
+            x=0.5, y=0.5, showarrow=False,
+            font=dict(size=20, color="#38bdf8" if dark_mode else "#1d4ed8", family="Chakra Petch, sans-serif"),
+        )],
     )
     return fig
 
 
-def build_confusion_matrix_fig(cm_df: pd.DataFrame) -> go.Figure:
+def build_confusion_matrix_fig(cm_df: pd.DataFrame, dark_mode: bool = False) -> go.Figure:
     if cm_df is None or cm_df.empty:
         return go.Figure()
+    t = _theme_tokens(dark_mode)
     fig = px.imshow(
         cm_df,
         text_auto=True,
-        color_continuous_scale="Blues",
+        color_continuous_scale=t["cm_scale"],
         labels=dict(x="Actual Gnoto Call", y="Expected Control Bucket", color="Cases"),
         title="Phase 2 Synthetic Controls — Confusion Matrix",
     )
+    fig.update_traces(xgap=2, ygap=2, textfont=dict(family="JetBrains Mono, monospace", size=12))
     fig.update_layout(
-        paper_bgcolor="rgba(255,255,255,0.82)",
-        font=dict(family="IBM Plex Sans, sans-serif", color="#0f172a"),
-        height=360,
-        margin=dict(l=12, r=12, t=46, b=16),
+        title=dict(font=dict(color=t["title_color"], size=14)),
+        paper_bgcolor=t["paper_bg"],
+        plot_bgcolor=t["plot_bg"],
+        font=dict(family="IBM Plex Sans, sans-serif", color=t["font_color"]),
+        coloraxis_colorbar=dict(tickfont=dict(color=t["font_color"]), titlefont=dict(color=t["font_color"])),
+        height=370,
+        margin=dict(l=16, r=16, t=50, b=20),
     )
     return fig
+
+
+def render_dark_species_table_html(species_df: pd.DataFrame) -> str:
+    """Render an aesthetic obsidian-black HTML table for Tab 07 (avoids white dataframe clash)."""
+    if species_df is None or species_df.empty:
+        return '<div class="dark-callout">No species summary rows loaded.</div>'
+
+    cols = [
+        ("Organism", "Organism"),
+        ("KEGG_Genomes", "Genomes"),
+        ("All_Complete", "Assembly Level"),
+        ("Missing_Searched", "Audited"),
+        ("INTACT_SHORT_ORF", "Short Resc."),
+        ("INTACT_STANDARD_ORF", "Std Resc."),
+        ("SPLIT_ORF", "Split ORF"),
+        ("CONTIG_BREAK", "Contig Brk"),
+        ("DIVERGENT", "Divergent"),
+        ("WEAK_HIT", "Weak Hit"),
+        ("Controls_Passed", "Controls"),
+        ("Rescued_Genes", "Rescued Genes"),
+        ("FAIL", "FAIL"),
+        ("WARN", "WARN"),
+    ]
+    present = [(k, lbl) for k, lbl in cols if k in species_df.columns]
+
+    th_cells = "".join(f"<th>{html.escape(lbl)}</th>" for _, lbl in present)
+    body_rows = []
+    for _, r in species_df.iterrows():
+        tds = []
+        for k, _ in present:
+            val = r.get(k, "")
+            txt = html.escape(str(val))
+            if k == "Organism":
+                tds.append(f'<td class="org-cell"><i>{txt}</i></td>')
+            elif k in ("INTACT_SHORT_ORF", "INTACT_STANDARD_ORF"):
+                iv = int(pd.to_numeric(val, errors="coerce") or 0)
+                cls = "pill-cyan" if (iv > 0 and k == "INTACT_SHORT_ORF") else ("pill-emerald" if iv > 0 else "num-zero")
+                tds.append(f'<td class="num-cell"><span class="{cls}">{iv}</span></td>')
+            elif k == "SPLIT_ORF":
+                iv = int(pd.to_numeric(val, errors="coerce") or 0)
+                cls = "pill-amber" if iv > 0 else "num-zero"
+                tds.append(f'<td class="num-cell"><span class="{cls}">{iv}</span></td>')
+            elif k == "CONTIG_BREAK":
+                iv = int(pd.to_numeric(val, errors="coerce") or 0)
+                cls = "pill-rose" if iv > 0 else "num-zero"
+                tds.append(f'<td class="num-cell"><span class="{cls}">{iv}</span></td>')
+            elif k == "DIVERGENT":
+                iv = int(pd.to_numeric(val, errors="coerce") or 0)
+                cls = "pill-violet" if iv > 0 else "num-zero"
+                tds.append(f'<td class="num-cell"><span class="{cls}">{iv}</span></td>')
+            elif k == "FAIL":
+                iv = int(pd.to_numeric(val, errors="coerce") or 0)
+                cls = "pill-rose" if iv > 0 else "pill-emerald"
+                tds.append(f'<td class="num-cell"><span class="{cls}">{iv}</span></td>')
+            elif k == "Rescued_Genes":
+                cls = "resc-active" if txt not in ("None", "", "nan") else "num-zero"
+                tds.append(f'<td class="{cls}">{txt}</td>')
+            elif k in ("KEGG_Genomes", "Missing_Searched", "WEAK_HIT", "WARN"):
+                tds.append(f'<td class="num-cell">{txt}</td>')
+            else:
+                tds.append(f"<td>{txt}</td>")
+        body_rows.append("<tr>" + "".join(tds) + "</tr>")
+
+    return (
+        '<div class="dark-table-wrap">'
+        '<table class="dark-summary-table">'
+        f"<thead><tr>{th_cells}</tr></thead>"
+        f"<tbody>{''.join(body_rows)}</tbody>"
+        "</table></div>"
+    )
 
 
 def export_sheet1_species_log_csv(species_df: pd.DataFrame, run_date: str = "") -> str:
@@ -565,7 +709,7 @@ def build_research_summary_markdown(
 ) -> str:
     kpis = compute_board_kpis(species_df)
     lines = [
-        f"# Gnoto Research Summary Board",
+        "# Gnoto Research Summary Board",
         f"- **Dataset Source:** {source_label}",
         f"- **Species Audited:** `{kpis['n_species']}` | **Total KEGG Genomes:** `{kpis['total_genomes']}`",
         f"- **Missing-Genome Calls Evaluated by tBLASTn:** `{kpis['total_searched']}`",
