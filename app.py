@@ -12,6 +12,8 @@ import bio_engine as be
 import gnoto_export
 import gnoto_verify
 import gnoto_confirm
+import gnoto_controls
+import gnoto_dashboard
 
 # Force reload of helper modules if Streamlit Cloud kept older versions in sys.modules
 if getattr(be, "GNOTO_VERSION", "") != "2.0.0":
@@ -22,6 +24,10 @@ if not hasattr(gnoto_export, "build_batch_zip") or not hasattr(gnoto_export, "bu
     gnoto_export = importlib.reload(gnoto_export)
 if not hasattr(gnoto_verify, "verify_concordance"):
     gnoto_verify = importlib.reload(gnoto_verify)
+if getattr(gnoto_controls, "CONTROLS_VERSION", "") != "2.1.0":
+    gnoto_controls = importlib.reload(gnoto_controls)
+if getattr(gnoto_dashboard, "DASHBOARD_VERSION", "") != "2.1.0":
+    gnoto_dashboard = importlib.reload(gnoto_dashboard)
 
 _STALE_MODULES = []
 if not hasattr(gnoto_confirm, "DIVERGENT_MIN_HSP_COV"):
@@ -139,6 +145,7 @@ def _safe_build_batch_zip(results: list, version: str, stamp: str) -> bytes:
     if callable(fn):
         return fn(results, version, stamp)
     return _fallback_build_batch_zip(results, version, stamp)
+
 
 # ------------------------------------------------------------------------------
 # PAGE CONFIG (ZERO EMOJIS)
@@ -317,6 +324,35 @@ section[data-testid="stSidebar"] > div:first-child {
     margin-top: 5px;
 }
 
+/* Toolchain Cards (Tab 07 Summary Board) */
+.tool-card {
+    background: rgba(255, 255, 255, 0.82);
+    border: 1px solid rgba(148, 163, 184, 0.36);
+    border-left: 3px solid #2563eb;
+    border-radius: 9px;
+    padding: 10px 12px;
+    margin-bottom: 8px;
+}
+.tool-layer {
+    font-family: 'JetBrains Mono', monospace;
+    font-size: 0.68rem;
+    color: #2563eb;
+    text-transform: uppercase;
+    letter-spacing: 0.6px;
+}
+.tool-name {
+    font-family: 'Chakra Petch', sans-serif;
+    font-size: 0.92rem;
+    font-weight: 700;
+    color: #0f172a;
+    margin-top: 2px;
+}
+.tool-role {
+    font-size: 0.78rem;
+    color: #475569;
+    margin-top: 2px;
+}
+
 /* Status Badges */
 .badge-neutral {
     display: inline-block; padding: 5px 11px; border-radius: 6px;
@@ -359,21 +395,22 @@ div.stButton > button:not([kind="primary"]), div.stDownloadButton > button {
 
 /* Tabs */
 .stTabs [data-baseweb="tab-list"] {
-    gap: 8px;
+    gap: 6px;
     background: rgba(255, 255, 255, 0.78);
     backdrop-filter: blur(14px);
     padding: 6px 8px;
     border-radius: 10px;
     border: 1px solid rgba(148, 163, 184, 0.35);
+    flex-wrap: wrap;
 }
 .stTabs [data-baseweb="tab"] {
     border-radius: 6px;
     color: #475569;
     font-weight: 600;
-    letter-spacing: 0.5px;
+    letter-spacing: 0.45px;
     text-transform: uppercase;
-    font-size: 0.84rem;
-    padding: 8px 14px;
+    font-size: 0.80rem;
+    padding: 8px 12px;
 }
 .stTabs [aria-selected="true"] {
     background: rgba(219, 234, 254, 0.78) !important;
@@ -411,7 +448,7 @@ UNIFIED_BG_SVG = (
     '<ellipse cx="70" cy="70" rx="58" ry="38" fill="rgba(219,234,254,0.55)" stroke="#1d4ed8" stroke-width="2.2"/>'
     '<ellipse cx="70" cy="116" rx="44" ry="26" fill="rgba(186,230,253,0.55)" stroke="#0284c7" stroke-width="2"/>'
     '<path class="gnoto-flow" d="M-20 112 Q70 96 185 112" fill="none" stroke="#0284c7" stroke-width="2.4"/>'
-    '<text x="20" y="168" font-family="JetBrains Mono, monospace" font-size="12" fill="#1e3a8a">100S/hpf -> hflX -> 70S Active</text>'
+    '<text x="20" y="168" font-family="JetBrains Mono, monospace" font-size="12" fill="#1e3a8a">100S/hpf -&gt; hflX -&gt; 70S Active</text>'
     '</g>'
     '<g transform="translate(210,610)" font-family="JetBrains Mono, monospace" font-size="13" fill="#1d4ed8" opacity="0.62">'
     '<rect class="gnoto-scan" x="0" y="-22" width="170" height="92" rx="6" fill="rgba(219,234,254,0.45)" stroke="#1d4ed8" stroke-width="1.6"/>'
@@ -425,9 +462,6 @@ UNIFIED_BG_SVG = (
 # ------------------------------------------------------------------------------
 # CACHED API WRAPPERS (1-HOUR TTL)
 # ------------------------------------------------------------------------------
-# st.cache_data keys on the arguments and the wrapper's own source, NOT on the code it calls.
-# Before 1.3.6 an upgraded build kept serving results fetched by the OLD code for up to an hour.
-# Every cached call now carries be.GNOTO_VERSION as an argument, so a new version always refetches.
 @st.cache_data(ttl=3600, show_spinner=False)
 def _c_resolve_org(org: str, email: str, ver: str):
     return be.resolve_organism_name(org, email=email)
@@ -535,6 +569,9 @@ defaults = {
     "batch_confirm": True,
     "batch_max_genomes": 60,
     "last_full_run_summary": "",
+    "controls_df": pd.DataFrame(),
+    "controls_source_label": "",
+    "summary_uploaded_bundle": None,
 }
 for k, v in defaults.items():
     if k not in st.session_state:
@@ -573,14 +610,15 @@ def reset_organism_outputs(new_org: str):
     st.session_state["confirm_error"] = ""
 
 
-def run_complete_pipeline(raw_org: str, *, with_crosscheck: bool = False, with_tblastn: bool = False,
-                          scope: str = "all_missing", max_genomes: int = gnoto_confirm.DEFAULT_MAX_GENOMES):
-    """End-to-end search across ALL 5 Gnoto modules for ANY organism.
-
-    With `with_crosscheck` and `with_tblastn` the online KEGG+UniProt cross-check and the tBLASTn
-    confirmation run inside the same pass, so one click produces a complete dossier. The batch
-    scanner passes both as False because it stages those two steps itself.
-    """
+def run_complete_pipeline(
+    raw_org: str,
+    *,
+    with_crosscheck: bool = False,
+    with_tblastn: bool = False,
+    scope: str = "all_missing",
+    max_genomes: int = gnoto_confirm.DEFAULT_MAX_GENOMES,
+):
+    """End-to-end search across ALL 5 Gnoto modules for ANY organism."""
     email = st.session_state["ncbi_email"]
     n_steps = 6 + int(with_crosscheck) + int(with_tblastn)
     step = lambda i: f"Step {i}/{n_steps}"
@@ -609,7 +647,6 @@ def run_complete_pipeline(raw_org: str, *, with_crosscheck: bool = False, with_t
         st.session_state["wake_loci_map"] = loci_map
         st.session_state["confirm_df"] = None
 
-        # Pick best organism-specific KEGG locus for Primer3
         chosen_locus = ""
         for preferred_gene in ("hpf", "hflX", "dctA", "aceE", "dadX", "dadA", "mtlK", "mtlD", "rmf"):
             if loci_map.get(preferred_gene):
@@ -634,7 +671,6 @@ def run_complete_pipeline(raw_org: str, *, with_crosscheck: bool = False, with_t
 
         st.write(f"{step(5)} — Computing Pairwise Matrix Diff (cross-strain orthologs or discovered phages)...")
         aligned_done = False
-        # Prefer aligning 2-3 strain orthologs of a conserved gene (fast, full-length, no truncation)
         for preferred_gene in ("hpf", "dctA", "aceE", "hflX", "dadX"):
             loci = loci_map.get(preferred_gene, [])
             if len(loci) >= 2:
@@ -692,7 +728,6 @@ def run_complete_pipeline(raw_org: str, *, with_crosscheck: bool = False, with_t
                 st.session_state["primer_template"] = fr_dna
                 st.write("Designed Primer3 assays on M13 Fusion DNA (organism not in KEGG prokaryotic loci).")
 
-        # --- Cross-check: KEGG REST + UniProt recomputation (dossier Section 2c-i) ---
         cross_note = "not requested"
         if with_crosscheck:
             st.write(f"{step(7)} — Cross-checking every KO locus against KEGG REST and UniProt...")
@@ -712,7 +747,6 @@ def run_complete_pipeline(raw_org: str, *, with_crosscheck: bool = False, with_t
                 cross_note = "nothing to cross-check (no KEGG KO rows)"
                 st.write("Nothing to cross-check: this organism returned no KEGG KO rows.")
 
-        # --- tBLASTn confirmation of variable / absent KOs (dossier Section 2b) ---
         confirm_note = "not requested"
         if with_tblastn:
             n = 6 + int(with_crosscheck) + 1
@@ -720,20 +754,23 @@ def run_complete_pipeline(raw_org: str, *, with_crosscheck: bool = False, with_t
             targets = gnoto_confirm.select_targets(st.session_state["wake_df"], scope)
             if not gnoto_confirm.blast_available():
                 confirm_note = "skipped: BLAST+ (tblastn) not installed"
-                st.write(f"{step(n)} — tBLASTn skipped: `tblastn` was not found on PATH. Install NCBI BLAST+ "
-                         "(`apt install ncbi-blast+` or `conda install -c bioconda blast`). Section 2b of the "
-                         "dossier will list every call still awaiting confirmation.")
+                st.write(
+                    f"{step(n)} — tBLASTn skipped: `tblastn` was not found on PATH. Install NCBI BLAST+ "
+                    "(`apt install ncbi-blast+` or `conda install -c bioconda blast`). Section 2b of the "
+                    "dossier will list every call still awaiting confirmation."
+                )
             elif targets is None or targets.empty:
                 confirm_note = "nothing to confirm (no variable or absent KO)"
                 st.write(f"{step(n)} — tBLASTn not needed: every KO is present in all complete KEGG genomes.")
             else:
-                st.write(f"{step(n)} — tBLASTn on {len(targets)} KO(s) across their missing genomes "
-                         "(downloads assemblies from NCBI; this is the slow step)...")
+                st.write(
+                    f"{step(n)} — tBLASTn on {len(targets)} KO(s) across their missing genomes "
+                    "(downloads assemblies from NCBI; this is the slow step)..."
+                )
                 prog = st.progress(0.0, text="Starting tBLASTn...")
                 try:
                     cdf = run_confirmation_current(
                         scope, max_genomes, genes=None,
-                        # confirm_variable_kos calls progress(msg, i, n) — same contract as the manual panel.
                         progress=lambda msg, i, n: prog.progress(min(1.0, (i + 1) / max(n, 1)), text=msg),
                     )
                 except Exception as e:
@@ -803,7 +840,6 @@ def _dossier_tblastn_section() -> list:
             gnoto_confirm.filter_summary_markdown(cdf),
         ]
 
-    # Not run. Say so in the dossier body, and name exactly what is still unconfirmed.
     wdf = st.session_state.get("wake_df")
     try:
         targets = gnoto_confirm.select_targets(wdf, "all_missing") if wdf is not None and not wdf.empty else pd.DataFrame()
@@ -1013,6 +1049,9 @@ def build_gnoto_dossier() -> str:
             "",
         ]
 
+    if st.session_state.get("controls_df") is not None and not st.session_state["controls_df"].empty:
+        lines += ["", gnoto_controls.scorecard_markdown(st.session_state["controls_df"])]
+
     return "\n".join(lines)
 
 
@@ -1080,8 +1119,7 @@ def _persist_batch_progress(results: list):
 
 
 def run_batch_scan(presets: list):
-    """Complete search + online cross-check + (optional) tBLASTn confirmation for every preset, one after another, saving the ZIP after each organism.
-    A failure in one organism is recorded and the scan carries on with the next."""
+    """Complete search + online cross-check + (optional) tBLASTn confirmation for every preset."""
     results = []
     st.session_state["batch_results"] = []
     st.session_state["batch_zip"] = None
@@ -1150,13 +1188,17 @@ with st.sidebar:
              "downloads genomes, so the scan takes noticeably longer.")
     st.session_state["batch_max_genomes"] = int(st.number_input(
         "Max missing genomes per KO (tBLASTn)", min_value=1, max_value=60, value=int(st.session_state.get("batch_max_genomes", 60)), step=1))
-    if st.button("SCAN ALL 6 PRESETS + CROSS-CHECK + tBLASTn", type="primary", use_container_width=True,
-                 help="Runs the complete search, the online UniProt + KEGG cross-check and (if ticked) the tBLASTn confirmation "
-                      "for every preset, then offers one ZIP with all dossiers and tBLASTn results. Takes many minutes: keep this page open."):
+    if st.button(
+        "SCAN ALL 6 PRESETS + CROSS-CHECK + tBLASTn", type="primary", use_container_width=True,
+        help="Runs the complete search, the online UniProt + KEGG cross-check and (if ticked) the tBLASTn confirmation "
+             "for every preset, then offers one ZIP with all dossiers and tBLASTn results. Takes many minutes: keep this page open.",
+    ):
         st.session_state["_run_batch"] = True
     if st.session_state.get("batch_results"):
-        st.caption(f"Last all-organism scan: {sum(1 for r in st.session_state['batch_results'] if not r.get('error'))}"
-                   f"/{len(st.session_state['batch_results'])} organisms succeeded. Download is under EXPORT WORKFLOW.")
+        st.caption(
+            f"Last all-organism scan: {sum(1 for r in st.session_state['batch_results'] if not r.get('error'))}"
+            f"/{len(st.session_state['batch_results'])} organisms succeeded. Download is under EXPORT WORKFLOW."
+        )
 
     st.divider()
     st.markdown("### VISUAL BACKDROP")
@@ -1170,19 +1212,21 @@ with st.sidebar:
     st.markdown("### AUTO-VERIFICATION")
     _vdf = current_verification()
     st.caption(gnoto_verify.summarize(_vdf))
-    if st.button("RE-RUN ONLINE CROSS-CHECK (UniProt + KEGG)", use_container_width=True,
-                 help="Already included in RUN EVERYTHING. Use this only to refresh the cross-check on its own."):
+    if st.button(
+        "RE-RUN ONLINE CROSS-CHECK (UniProt + KEGG)", use_container_width=True,
+        help="Already included in RUN EVERYTHING. Use this only to refresh the cross-check on its own.",
+    ):
         with st.spinner("Cross-checking KO loci against KEGG records and UniProt..."):
             _on = gnoto_verify.run_online(
                 st.session_state["wake_df"],
                 taxon=str((st.session_state.get("atlas_ncbi") or {}).get("tax_id") or ""),
             )
-        if _on.empty:
-            st.warning("Nothing to cross-check yet: run the Wake-and-Lyse KO analysis first.")
-        else:
-            st.session_state["verify_online_df"] = _on
-            _vdf = current_verification()
-            st.caption(gnoto_verify.summarize(_vdf))
+            if _on.empty:
+                st.warning("Nothing to cross-check yet: run the Wake-and-Lyse KO analysis first.")
+            else:
+                st.session_state["verify_online_df"] = _on
+                _vdf = current_verification()
+                st.caption(gnoto_verify.summarize(_vdf))
     st.markdown("##### tBLASTn CONFIRMATION OF VARIABLE KOs")
     st.caption(
         "Already included in **RUN EVERYTHING** — this panel is for re-running one or two genes on their own. "
@@ -1191,14 +1235,18 @@ with st.sidebar:
         "Counts a genome as rescued only for an intact single-frame hit (>=70% ID, >=85% best-HSP cov; short ORFs <100 aa also require E<=1e-3). Flags CONTIG_BREAK (<=75 bp from contig edge) and SPLIT_ORF (<85% best-HSP cov). DIVERGENT uses single-HSP qcovhsp>=35% and E<=1e-3 (no qcovs summing). Needs BLAST+ (tblastn)."
     )
     _cc1, _cc2, _cc3 = st.columns([1.2, 1, 1])
-    _scope = _cc1.selectbox("KOs to check", ["variable", "all_missing"], index=1,
-                            help="'variable' = present in some genomes only. 'all_missing' (the default) also checks KOs absent from every genome, using a donor protein from another species.")
+    _scope = _cc1.selectbox(
+        "KOs to check", ["variable", "all_missing"], index=1,
+        help="'variable' = present in some genomes only. 'all_missing' (the default) also checks KOs absent from every genome, using a donor protein from another species.",
+    )
     _maxg = _cc2.number_input("Max missing genomes per KO", min_value=1, max_value=60, value=60, step=1)
     _wdf_now = st.session_state["wake_df"]
     _targets = gnoto_confirm.select_targets(_wdf_now, _scope)
     _gene_pick = _cc3.multiselect("Genes (blank = all)", list(_targets["Gene"]) if len(_targets) else [])
-    if st.button("RE-RUN tBLASTn", use_container_width=True, disabled=_wdf_now.empty or _targets.empty,
-                 help="Already included in RUN EVERYTHING. Use this to re-check selected genes."):
+    if st.button(
+        "RE-RUN tBLASTn", use_container_width=True, disabled=_wdf_now.empty or _targets.empty,
+        help="Already included in RUN EVERYTHING. Use this to re-check selected genes.",
+    ):
         if not gnoto_confirm.blast_available():
             st.error("tblastn was not found. Install NCBI BLAST+ (apt: ncbi-blast+, conda: blast) and restart Gnoto.")
         else:
@@ -1218,10 +1266,14 @@ with st.sidebar:
         _frep_sb = gnoto_confirm.build_filter_report_df(_cdf_sb)
         with st.expander("tBLASTn results & filter audit (per genome)"):
             st.dataframe(_frep_sb, use_container_width=True, hide_index=True)
-            st.download_button("DOWNLOAD tBLASTn RESULTS (.CSV)", data=_cdf_sb.to_csv(index=False),
-                               file_name=f"Gnoto_tBLASTn_{datetime.date.today()}.csv", mime="text/csv")
-            st.download_button("DOWNLOAD tBLASTn FILTER REPORT (.CSV)", data=_frep_sb.to_csv(index=False),
-                               file_name=f"Gnoto_tBLASTn_FilterReport_{datetime.date.today()}.csv", mime="text/csv")
+            st.download_button(
+                "DOWNLOAD tBLASTn RESULTS (.CSV)", data=_cdf_sb.to_csv(index=False),
+                file_name=f"Gnoto_tBLASTn_{datetime.date.today()}.csv", mime="text/csv",
+            )
+            st.download_button(
+                "DOWNLOAD tBLASTn FILTER REPORT (.CSV)", data=_frep_sb.to_csv(index=False),
+                file_name=f"Gnoto_tBLASTn_FilterReport_{datetime.date.today()}.csv", mime="text/csv",
+            )
     with st.expander("Show verification checks"):
         st.dataframe(_vdf, use_container_width=True, hide_index=True)
 
@@ -1257,7 +1309,8 @@ with st.sidebar:
             tblastn_csv=_tb_csv_now,
             tblastn_filter_csv=_tb_flt_now,
             json_text=_json_for_zip,
-            fasta=collect_fasta()),
+            fasta=collect_fasta(),
+        ),
         file_name=f"Gnoto_v{be.GNOTO_VERSION}_{re.sub(r'[^a-z0-9]+', '-', st.session_state['target_organism'].lower()).strip('-')}_{datetime.date.today()}.zip",
         mime="application/zip",
         use_container_width=True,
@@ -1300,7 +1353,6 @@ with st.sidebar:
     )
 
     _fasta_txt = collect_fasta()
-
     st.download_button(
         "EXPORT SEQUENCES (.FASTA)",
         data=(_fasta_txt if _fasta_txt else ">Gnoto_Empty\n").encode("utf-8"),
@@ -1363,7 +1415,8 @@ run_all_clicked = cmd2.button(
     "RUN EVERYTHING (SEARCH + CROSS-CHECK + tBLASTn)", type="primary", use_container_width=True,
     help="One click runs the complete search across all tabs, then the KEGG + UniProt cross-check, then the "
          "tBLASTn confirmation of every variable or absent KO. The dossier comes out complete. Untick "
-         "'Include tBLASTn confirmation' in the sidebar to stop before the slow genome downloads.")
+         "'Include tBLASTn confirmation' in the sidebar to stop before the slow genome downloads.",
+)
 run_atlas_clicked = cmd3.button("ATLAS ONLY", use_container_width=True)
 
 if run_all_clicked and global_org_input.strip():
@@ -1401,10 +1454,12 @@ if st.session_state.get("batch_results"):
         _rows = []
         for _r in st.session_state["batch_results"]:
             _c = _r.get("counts", {})
-            _rows.append({"Organism": _r.get("organism"), "FAIL": _c.get("FAIL", 0), "WARN": _c.get("WARN", 0),
-                          "PASS": _c.get("PASS", 0), "INFO": _c.get("INFO", 0), "SKIP": _c.get("SKIP", 0),
-                          "Cross-check": "yes" if _r.get("online_ran") else "no",
-                          "Note": _r.get("error") or "; ".join(_r.get("notes", []))})
+            _rows.append({
+                "Organism": _r.get("organism"), "FAIL": _c.get("FAIL", 0), "WARN": _c.get("WARN", 0),
+                "PASS": _c.get("PASS", 0), "INFO": _c.get("INFO", 0), "SKIP": _c.get("SKIP", 0),
+                "Cross-check": "yes" if _r.get("online_ran") else "no",
+                "Note": _r.get("error") or "; ".join(_r.get("notes", [])),
+            })
         st.dataframe(pd.DataFrame(_rows), use_container_width=True, hide_index=True)
 
 if run_atlas_clicked and global_org_input.strip():
@@ -1423,14 +1478,16 @@ if st.session_state["last_full_run_summary"]:
 
 
 # ------------------------------------------------------------------------------
-# MAIN 5-TAB WORKBENCH
+# MAIN 7-TAB WORKBENCH (5 CORE MODULES + SYNTHETIC CONTROLS + RESEARCH SUMMARY)
 # ------------------------------------------------------------------------------
-tab1, tab2, tab3, tab4, tab5 = st.tabs([
-    "01  ORGANISM ATLAS",
-    "02  MATRIX DIFF",
-    "03  PHAGE SCREEN",
-    "04  VECTOR SANDBOX",
-    "05  PRIMER3",
+tab1, tab2, tab3, tab4, tab5, tab6, tab7 = st.tabs([
+    "01 ORGANISM ATLAS",
+    "02 MATRIX DIFF",
+    "03 PHAGE SCREEN",
+    "04 VECTOR SANDBOX",
+    "05 PRIMER3",
+    "06 SYNTHETIC CONTROLS",
+    "07 RESEARCH SUMMARY",
 ])
 
 
@@ -1528,7 +1585,7 @@ with tab1:
                 with st.expander(f"KEGG PATHWAYS ({len(st.session_state['atlas_kegg_orgs'])} COMPLETE GENOMES FOUND)"):
                     st.dataframe(st.session_state["atlas_kegg_pathways"], use_container_width=True, hide_index=True)
     else:
-        st.info("Type ANY organism in the search bar above and click **RUN COMPLETE SEARCH (ALL TABS)** or **ATLAS ONLY**.")
+        st.info("Type ANY organism in the search bar above and click **RUN EVERYTHING** or **ATLAS ONLY**.")
 
     st.divider()
     st.markdown("#### UNIVERSAL WAKE-AND-LYSE KEGG ORTHOLOG (KO) CONSERVATION SCAN (ANY BACTERIUM)")
@@ -1633,12 +1690,12 @@ with tab2:
                 with st.spinner(f"Fetching {n_strains} strain sequences for `{sel_gene}` from KEGG..."):
                     records_to_align = _safe_fetch_kegg_orthologs(loci_map[sel_gene], max_count=n_strains, max_len=int(max_bp), diverse=True)
         else:
-            st.info("Run **RUN COMPLETE SEARCH (ALL TABS)** or **RUN LIVE KEGG KO SCAN** on Tab 1 first to populate organism-specific KEGG orthologs, or enter manual KEGG loci below.")
-            manual_kegg = st.text_input("Or type 2-5 comma-separated KEGG loci (e.g., abau:ABAYE0001, abn:AB57_0001)", value="")
-            if st.button("ALIGN MANUAL KEGG LOCI", type="primary") and manual_kegg.strip():
-                loci_in = [x.strip() for x in manual_kegg.split(",") if x.strip()][:5]
-                with st.spinner("Fetching nucleotide sequences from KEGG..."):
-                    records_to_align = be.fetch_kegg_ortholog_records(loci_in, max_count=5, max_len=int(max_bp))
+            st.info("Run **RUN EVERYTHING** or **RUN LIVE KEGG KO SCAN** on Tab 1 first to populate organism-specific KEGG orthologs, or enter manual KEGG loci below.")
+        manual_kegg = st.text_input("Or type 2-5 comma-separated KEGG loci (e.g., abau:ABAYE0001, abn:AB57_0001)", value="")
+        if st.button("ALIGN MANUAL KEGG LOCI", type="primary") and manual_kegg.strip():
+            loci_in = [x.strip() for x in manual_kegg.split(",") if x.strip()][:5]
+            with st.spinner("Fetching nucleotide sequences from KEGG..."):
+                records_to_align = be.fetch_kegg_ortholog_records(loci_in, max_count=5, max_len=int(max_bp))
 
     else:
         fasta_raw = st.text_area(
@@ -1711,11 +1768,13 @@ with tab2:
         with am2:
             st.markdown("**ALIGNMENT TELEMETRY (COVERAGE, GAPS & COMPLETENESS)**")
             st.dataframe(
-                pdf[[
-                    "Seq_A", "Seq_B", "Mode", "Full_Len_A", "Full_Len_B",
-                    "Truncated", "Aligned_Cols", "Gaps", "Identity_%",
-                    "Query_Cov_Full_%", "Subject_Cov_Full_%", "Duplicate_Check",
-                ]],
+                pdf[
+                    [
+                        "Seq_A", "Seq_B", "Mode", "Full_Len_A", "Full_Len_B",
+                        "Truncated", "Aligned_Cols", "Gaps", "Identity_%",
+                        "Query_Cov_Full_%", "Subject_Cov_Full_%", "Duplicate_Check",
+                    ]
+                ],
                 use_container_width=True,
                 hide_index=True,
             )
@@ -1952,7 +2011,6 @@ with tab5:
     custom_dna = ""
 
     if pmode == "KEGG Gene Locus":
-        # Show quick-pick dropdown of loci discovered for the active organism
         discovered_options = []
         for g, lst in st.session_state["wake_loci_map"].items():
             if lst:
@@ -2004,9 +2062,451 @@ with tab5:
         st.dataframe(st.session_state["primer_df"], use_container_width=True, hide_index=True)
         st.caption("Verify off-target binding on [NCBI Primer-BLAST](https://www.ncbi.nlm.nih.gov/tools/primer-blast/) before wet-lab synthesis.")
 
+
+# ==============================================================================
+# TAB 6: PHASE 2 SYNTHETIC PERTURBATION CONTROLS & THRESHOLD VALIDATION
+# ==============================================================================
+with tab6:
+    st.markdown("#### PHASE 2 — IN-SILICO PERTURBATION CONTROLS & CLASSIFIER BENCHMARK")
+    st.caption(
+        "Empirical threshold validation directly on Gnoto's live `gnoto_confirm.py` classifier. "
+        "Auto-locates intact CDS loci in raw DNA, applies known perturbations (clean deletion, truncation, "
+        "contig-edge split, 1 bp frameshift, and divergent homolog), and measures sensitivity, specificity, and bucket confusion."
+    )
+
+    ctrl_mode = st.radio(
+        "Control Mode",
+        [
+            "Interactive Live Test (Active Organism KEGG Genes)",
+            "Custom FASTA Perturbation Test (Upload Genome + Query Protein)",
+            "Load 300-Case Batch Benchmark (.CSV from CLI / Colab)",
+        ],
+        horizontal=True,
+    )
+
+    with st.expander("Classifier Thresholds Under Test (Default = Gnoto v2.0.0 Production Rules)", expanded=False):
+        tc1, tc2, tc3, tc4 = st.columns(4)
+        test_min_id = tc1.number_input("Identity Floor (%)", min_value=40.0, max_value=95.0, value=float(gnoto_confirm.HIT_MIN_ID), step=5.0)
+        test_min_hsp = tc2.number_input("Best-HSP Cov Floor (%)", min_value=50.0, max_value=99.0, value=float(gnoto_confirm.SPLIT_MIN_HSP_COV), step=5.0)
+        test_edge_bp = tc3.number_input("Contig-Edge Limit (bp)", min_value=10, max_value=300, value=int(gnoto_confirm.CONTIG_EDGE_BP), step=5)
+        test_pad_bp = tc4.number_input("Synthetic Edge Break Pad (bp)", min_value=0, max_value=150, value=20, step=5)
+        st.caption("Stress-test values either side of 70% ID, 85% best-HSP coverage, and 75 bp edge distance to justify thresholds empirically.")
+
+    if ctrl_mode == "Interactive Live Test (Active Organism KEGG Genes)":
+        wdf_ctrl = st.session_state.get("wake_df")
+        avail_ctrl_genes = []
+        if wdf_ctrl is not None and not wdf_ctrl.empty and "Example_Locus" in wdf_ctrl.columns:
+            avail_ctrl_genes = [
+                str(r["Gene"]) for _, r in wdf_ctrl.iterrows()
+                if ":" in str(r.get("Example_Locus", ""))
+            ]
+        if not avail_ctrl_genes:
+            st.info(
+                "Run **RUN EVERYTHING** or **RUN LIVE KEGG KO SCAN** (Tab 01) first to populate example loci for your active organism, "
+                "or switch to **Custom FASTA** / **Load 300-Case Batch Benchmark** above."
+            )
+        else:
+            c1, c2 = st.columns([1.3, 1.7])
+            default_pick = [g for g in ("rmf", "dctA") if g in avail_ctrl_genes] or avail_ctrl_genes[:2]
+            picked_genes = c1.multiselect(
+                f"Select 1-3 Genes from {st.session_state['wake_organism'] or st.session_state['target_organism']} (keep small for fast browser run)",
+                avail_ctrl_genes,
+                default=default_pick,
+            )
+            picked_conds = c2.multiselect(
+                "Perturbation Conditions to Run",
+                gnoto_controls.ALL_SUPPORTED_CONDITIONS,
+                default=gnoto_controls.DEFAULT_CONDITIONS,
+            )
+            fs_col, div_col = st.columns(2)
+            fs_mode = fs_col.selectbox("Frameshift Indel Type (at 40% CDS)", ["del", "ins"], format_func=lambda x: "1 bp Deletion" if x == "del" else "1 bp Insertion")
+            div_id = div_col.slider("Synthetic Divergent Target AA Identity", min_value=0.40, max_value=0.65, value=0.52, step=0.02)
+
+            if st.button("RUN LIVE SYNTHETIC CONTROLS", type="primary", disabled=not (picked_genes and picked_conds)):
+                if not gnoto_confirm.blast_available():
+                    st.error("BLAST+ (`tblastn`) is not installed on PATH in this environment.")
+                else:
+                    bar_c = st.progress(0.0, text="Starting synthetic perturbation suite...")
+                    def _cprog(msg, i, n):
+                        bar_c.progress(min(1.0, (i + 1) / max(n, 1)), text=msg)
+                    try:
+                        with st.spinner("Downloading reference assembly, generating perturbed genomes, and running tBLASTn..."):
+                            res_df = gnoto_controls.run_live_session_controls(
+                                wdf_ctrl,
+                                organism=st.session_state["wake_organism"] or st.session_state["target_organism"],
+                                genes=picked_genes,
+                                conditions=picked_conds,
+                                frameshift_mode=fs_mode,
+                                edge_pad_bp=int(test_pad_bp),
+                                divergent_target_id=float(div_id),
+                                min_id=float(test_min_id),
+                                min_hsp_cov=float(test_min_hsp),
+                                contig_edge_bp=int(test_edge_bp),
+                                progress=_cprog,
+                            )
+                        st.session_state["controls_df"] = res_df
+                        st.session_state["controls_source_label"] = (
+                            f"Live Gnoto Control Run ({st.session_state['wake_organism'] or st.session_state['target_organism']}, "
+                            f"{len(picked_genes)} gene(s) x {len(picked_conds)} conditions)"
+                        )
+                    except Exception as exc:
+                        st.error(f"Synthetic control run failed: {exc}")
+                    finally:
+                        bar_c.empty()
+
+    elif ctrl_mode == "Custom FASTA Perturbation Test (Upload Genome + Query Protein)":
+        up1, up2 = st.columns(2)
+        up_genome = up1.file_uploader("Upload Genome DNA FASTA (.fna / .fa / .fasta)", type=["fna", "fa", "fasta", "txt"], key="ctrl_up_genome")
+        up_query = up2.file_uploader("Upload Query Protein FASTA (.faa / .fasta)", type=["faa", "fa", "fasta", "txt"], key="ctrl_up_query")
+        up_paralog = st.file_uploader("Optional: Known Paralog DNA FASTA (otherwise synthesizes ~52% AA divergent control)", type=["fna", "fa", "fasta", "txt"], key="ctrl_up_paralog")
+        cf1, cf2, cf3 = st.columns([1.2, 1.2, 1.6])
+        custom_org = cf1.text_input("Organism Label", value=st.session_state["target_organism"])
+        custom_gene = cf2.text_input("Gene Label", value="rmf")
+        custom_conds = cf3.multiselect("Conditions", gnoto_controls.ALL_SUPPORTED_CONDITIONS, default=gnoto_controls.DEFAULT_CONDITIONS, key="custom_conds")
+
+        if st.button("PERTURB & EVALUATE UPLOADED GENOME", type="primary", disabled=not (up_genome and up_query and custom_conds)):
+            if not gnoto_confirm.blast_available():
+                st.error("BLAST+ (`tblastn`) is not installed on PATH.")
+            else:
+                try:
+                    g_recs = gnoto_controls.parse_fasta_records(up_genome.getvalue().decode("utf-8", errors="replace"))
+                    q_recs = gnoto_controls.parse_fasta_records(up_query.getvalue().decode("utf-8", errors="replace"))
+                    p_dna = ""
+                    if up_paralog is not None:
+                        p_recs = gnoto_controls.parse_fasta_records(up_paralog.getvalue().decode("utf-8", errors="replace"))
+                        if p_recs:
+                            p_dna = p_recs[0][1]
+                    if not g_recs or not q_recs:
+                        st.error("Uploaded FASTA files must contain at least one sequence record.")
+                    else:
+                        with st.spinner("Auto-locating intact CDS and scoring synthetic perturbations..."):
+                            rows = gnoto_controls.evaluate_single_target(
+                                organism=custom_org.strip() or "Custom",
+                                genome_id=up_genome.name,
+                                gene=custom_gene.strip() or "target",
+                                query_header=q_recs[0][0],
+                                query_protein_seq=q_recs[0][1],
+                                genome_records=g_recs,
+                                conditions=custom_conds,
+                                paralog_dna=p_dna,
+                                edge_pad_bp=int(test_pad_bp),
+                                min_id=float(test_min_id),
+                                min_hsp_cov=float(test_min_hsp),
+                                contig_edge_bp=int(test_edge_bp),
+                            )
+                        st.session_state["controls_df"] = pd.DataFrame(rows)
+                        st.session_state["controls_source_label"] = f"Custom FASTA Control ({up_genome.name} / {custom_gene})"
+                except Exception as exc:
+                    st.error(f"Custom control run failed: {exc}")
+
+    else:
+        st.info(
+            "Run the full 300-case benchmark unattended on Colab or locally using the exact same module: "
+            "`python gnoto_controls.py run-manifest --targets targets.csv --outdir phase2_results`, "
+            "then upload `phase2_predictions.csv` below to inspect and populate Tab 07 (Research Summary)."
+        )
+        up_csv = st.file_uploader("Upload phase2_predictions.csv", type=["csv"], key="ctrl_up_batch_csv")
+        if up_csv is not None:
+            try:
+                loaded_df = pd.read_csv(up_csv)
+                st.session_state["controls_df"] = loaded_df
+                st.session_state["controls_source_label"] = f"Uploaded Batch Benchmark ({up_csv.name}, n={len(loaded_df)})"
+            except Exception as exc:
+                st.error(f"Could not read CSV: {exc}")
+
+    cdf_ctrl = st.session_state.get("controls_df")
+    if cdf_ctrl is not None and not cdf_ctrl.empty:
+        st.divider()
+        sc = gnoto_controls.compute_control_scorecard(cdf_ctrl)
+        st.caption(f"**Active Control Dataset:** {st.session_state.get('controls_source_label', 'Loaded')}")
+
+        k1, k2, k3, k4 = st.columns(4)
+        k1.markdown(
+            f'<div class="metric-card"><div class="metric-label">Synthetic Cases</div>'
+            f'<div class="metric-value">{sc["n_cases"]}</div>'
+            f'<div class="metric-sub">{sc["n_positive_controls"]} intact | {sc["n_negative_controls"]} damaged/absent</div></div>',
+            unsafe_allow_html=True,
+        )
+        k2.markdown(
+            f'<div class="metric-card"><div class="metric-label">Rescue Sensitivity</div>'
+            f'<div class="metric-value">{sc["rescue_sensitivity_pct"]}%</div>'
+            f'<div class="metric-sub">Intact CDS found as INTACT_*</div></div>',
+            unsafe_allow_html=True,
+        )
+        r3_txt = (
+            f"Rule of 3 (95% CI): &lt;{sc['rule_of_three_upper_95_pct']}%"
+            if sc["rule_of_three_upper_95_pct"] is not None
+            else f"False rescues: {sc['false_rescues']}"
+        )
+        k3.markdown(
+            f'<div class="metric-card"><div class="metric-label">Rescue Specificity</div>'
+            f'<div class="metric-value">{sc["rescue_specificity_pct"]}%</div>'
+            f'<div class="metric-sub">{r3_txt}</div></div>',
+            unsafe_allow_html=True,
+        )
+        k4.markdown(
+            f'<div class="metric-card"><div class="metric-label">Exact 7-Bucket Accuracy</div>'
+            f'<div class="metric-value">{sc["exact_accuracy_pct"]}%</div>'
+            f'<div class="metric-sub">Discrepant cases: {len(sc["failures"])}</div></div>',
+            unsafe_allow_html=True,
+        )
+
+        st.markdown("")
+        cm_col, met_col = st.columns([1.05, 1.15])
+        with cm_col:
+            st.plotly_chart(gnoto_dashboard.build_confusion_matrix_fig(sc["confusion_matrix"]), use_container_width=True)
+        with met_col:
+            st.markdown("**PER-BUCKET SENSITIVITY, SPECIFICITY & PRECISION**")
+            st.dataframe(sc["bucket_metrics"], use_container_width=True, hide_index=True)
+            st.caption(
+                "Methodological note: In Gnoto v2.0.0, `SPLIT_ORF` requires total query coverage `qcovs >= 80%` and `qcovhsp < 85%`. "
+                "A 1 bp frameshift keeps both halves of the gene (`SPLIT_ORF`), whereas a single-piece 30%/60% deletion truncation drops "
+                "`qcovs` below 80% and lands in `WEAK_HIT` (still correctly excluded from rescue)."
+            )
+
+        if not sc["failures"].empty:
+            with st.expander(f"Inspect Discrepant Cases ({len(sc['failures'])}) — Report These Honestly in Thesis", expanded=True):
+                st.dataframe(sc["failures"], use_container_width=True, hide_index=True)
+
+        with st.expander("Full Per-Case Synthetic Predictions Table", expanded=False):
+            st.dataframe(cdf_ctrl, use_container_width=True, hide_index=True)
+
+        dl1, dl2, dl3 = st.columns(3)
+        dl1.download_button(
+            "DOWNLOAD PREDICTIONS (.CSV)",
+            data=cdf_ctrl.to_csv(index=False).encode("utf-8"),
+            file_name=f"Gnoto_Phase2_Predictions_{datetime.date.today()}.csv",
+            mime="text/csv",
+            use_container_width=True,
+        )
+        dl2.download_button(
+            "DOWNLOAD CONFUSION MATRIX (.CSV)",
+            data=sc["confusion_matrix"].to_csv().encode("utf-8"),
+            file_name=f"Gnoto_Phase2_ConfusionMatrix_{datetime.date.today()}.csv",
+            mime="text/csv",
+            use_container_width=True,
+        )
+        dl3.download_button(
+            "DOWNLOAD PHASE 2 REPORT (.MD)",
+            data=gnoto_controls.scorecard_markdown(cdf_ctrl).encode("utf-8"),
+            file_name=f"Gnoto_Phase2_ControlReport_{datetime.date.today()}.md",
+            mime="text/markdown",
+            use_container_width=True,
+        )
+
+
+# ==============================================================================
+# TAB 7: VISUAL RESEARCH SUMMARY BOARD
+# ==============================================================================
+with tab7:
+    st.markdown("#### RESEARCH SUMMARY VISUAL BOARD — MULTI-SPECIES AUDIT & VALIDATION OVERVIEW")
+    st.caption(
+        "Executive visual summary of species scanned, toolchain used, genes rescued, rescue mechanisms, and Phase 2 control performance. "
+        "Turn off the Animated Molecular Backdrop in the sidebar for crisp thesis figures and presentation screenshots."
+    )
+
+    src_col1, src_col2 = st.columns([1.8, 1.2])
+    board_source = src_col1.radio(
+        "Summary Data Source",
+        [
+            "Verified 6-Pathogen Baseline (221 Genomes, Dec 23 Sweep)",
+            "Live Session / Current Batch Scan",
+            "Upload Gnoto Export (.ZIP or .CSV)",
+        ],
+        horizontal=True,
+    )
+    show_post_rescue_hm = src_col2.toggle("Heatmap: Show Post-tBLASTn Rescue Values", value=True)
+
+    board_bundle = None
+    if board_source == "Verified 6-Pathogen Baseline (221 Genomes, Dec 23 Sweep)":
+        board_bundle = gnoto_dashboard.load_verified_baseline()
+
+    elif board_source == "Live Session / Current Batch Scan":
+        br = st.session_state.get("batch_results") or []
+        if br:
+            ko_frames = []
+            flt_frames = []
+            for r in br:
+                if r.get("error"):
+                    continue
+                if r.get("wake_df") is not None and not r["wake_df"].empty:
+                    w = r["wake_df"].copy()
+                    if "Organism" not in w.columns:
+                        w["Organism"] = r.get("organism", r.get("label", ""))
+                    ko_frames.append(w)
+                if r.get("tblastn_filter_csv"):
+                    f = pd.read_csv(io.StringIO(r["tblastn_filter_csv"]))
+                    if "Organism" not in f.columns:
+                        f["Organism"] = r.get("organism", r.get("label", ""))
+                    flt_frames.append(f)
+            board_bundle = gnoto_dashboard.build_summary_from_tables(
+                ko_long_df=pd.concat(ko_frames, ignore_index=True) if ko_frames else pd.DataFrame(),
+                filter_summary_df=pd.concat(flt_frames, ignore_index=True) if flt_frames else pd.DataFrame(),
+                batch_results=br,
+                source_label=f"Live Batch Scan ({len(br)} organisms)",
+            )
+        elif not st.session_state["wake_df"].empty:
+            w_cur = st.session_state["wake_df"].copy()
+            if "Organism" not in w_cur.columns:
+                w_cur["Organism"] = st.session_state["wake_organism"] or st.session_state["target_organism"]
+            c_cur = st.session_state.get("confirm_df")
+            f_cur = gnoto_confirm.build_filter_report_df(c_cur) if (c_cur is not None and not c_cur.empty) else pd.DataFrame()
+            if not f_cur.empty and "Organism" not in f_cur.columns:
+                f_cur["Organism"] = st.session_state["wake_organism"] or st.session_state["target_organism"]
+            v_cur = current_verification()["Status"].value_counts().to_dict()
+            board_bundle = gnoto_dashboard.build_summary_from_tables(
+                ko_long_df=w_cur,
+                filter_summary_df=f_cur,
+                batch_results=[{"organism": st.session_state["wake_organism"] or st.session_state["target_organism"], "counts": v_cur}],
+                source_label=f"Active Single-Organism Session ({st.session_state['target_organism']})",
+            )
+        else:
+            st.info("No live scan in this session yet — run **RUN EVERYTHING**, **SCAN ALL 6 PRESETS**, or switch to the **Verified 6-Pathogen Baseline**.")
+
+    else:
+        u1, u2, u3 = st.columns(3)
+        up_zip = u1.file_uploader("Upload AllOrganisms (.ZIP)", type=["zip"], key="dash_up_zip")
+        up_ko = u2.file_uploader("Or 02_cross_organism_KO_long.csv", type=["csv"], key="dash_up_ko")
+        up_flt = u3.file_uploader("And 03_tblastn_filter_summary.csv", type=["csv"], key="dash_up_flt")
+        if up_zip is not None:
+            board_bundle = gnoto_dashboard.parse_uploaded_exports(zip_bytes=up_zip.getvalue())
+            st.session_state["summary_uploaded_bundle"] = board_bundle
+        elif up_ko is not None or up_flt is not None:
+            board_bundle = gnoto_dashboard.parse_uploaded_exports(
+                ko_long_df=pd.read_csv(up_ko) if up_ko is not None else None,
+                filter_summary_df=pd.read_csv(up_flt) if up_flt is not None else None,
+            )
+            st.session_state["summary_uploaded_bundle"] = board_bundle
+        elif st.session_state.get("summary_uploaded_bundle") is not None:
+            board_bundle = st.session_state["summary_uploaded_bundle"]
+        else:
+            st.info("Upload a Gnoto export ZIP or CSVs above to render your custom Research Summary Board.")
+
+    if board_bundle and not board_bundle["species_df"].empty:
+        sp_df = board_bundle["species_df"]
+        gm_df = board_bundle["gene_df"]
+        kpis = gnoto_dashboard.compute_board_kpis(sp_df)
+
+        st.caption(f"**Active Summary Source:** {board_bundle['source_label']}")
+
+        # Executive KPI Ribbon (5 Cleanroom Cards)
+        b1, b2, b3, b4, b5 = st.columns(5)
+        b1.markdown(
+            f'<div class="metric-card"><div class="metric-label">Species Audited</div>'
+            f'<div class="metric-value">{kpis["n_species"]}</div>'
+            f'<div class="metric-sub">{kpis["total_genomes"]} KEGG genomes</div></div>',
+            unsafe_allow_html=True,
+        )
+        b2.markdown(
+            f'<div class="metric-card"><div class="metric-label">Missing Calls Audited</div>'
+            f'<div class="metric-value">{kpis["total_searched"]}</div>'
+            f'<div class="metric-sub">Reclassified vs legacy: {kpis["reclassified"]}</div></div>',
+            unsafe_allow_html=True,
+        )
+        b3.markdown(
+            f'<div class="metric-card"><div class="metric-label">Genes Rescued</div>'
+            f'<div class="metric-value">{kpis["total_rescued"]}</div>'
+            f'<div class="metric-sub">Short ORF: {kpis["short_orf_rescued"]} | Std: {kpis["std_orf_rescued"]}</div></div>',
+            unsafe_allow_html=True,
+        )
+        b4.markdown(
+            f'<div class="metric-card"><div class="metric-label">Split / Edge / Paralog</div>'
+            f'<div class="metric-value">{kpis["split_orf"]} / {kpis["contig_break"]} / {kpis["divergent"]}</div>'
+            f'<div class="metric-sub">SPLIT | CONTIG_BREAK | DIVERGENT</div></div>',
+            unsafe_allow_html=True,
+        )
+        b5.markdown(
+            f'<div class="metric-card"><div class="metric-label">Verification Gate</div>'
+            f'<div class="metric-value">{kpis["total_fail"]} FAIL / {kpis["total_warn"]} WARN</div>'
+            f'<div class="metric-sub">{kpis["total_pass"]} PASS checks</div></div>',
+            unsafe_allow_html=True,
+        )
+
+        st.markdown("")
+        if kpis["contig_break"] == 0:
+            st.info(
+                "STRUCTURAL ZERO NOTE: `CONTIG_BREAK = 0` across complete KEGG assemblies reflects the absence of contig fragmentation "
+                "in complete single-replicon genomes rather than evidence against assembly breaks. Validate edge-break sensitivity in Tab 06 "
+                "(Synthetic Controls) and measure fragmentation on draft/complete BioSample pairs in Phase 4."
+            )
+
+        # Toolchain Strip
+        st.markdown("##### INTEGRATED BIOINFORMATICS TOOLCHAIN")
+        tcols = st.columns(len(gnoto_dashboard.TOOLCHAIN_ITEMS))
+        for col, item in zip(tcols, gnoto_dashboard.TOOLCHAIN_ITEMS):
+            col.markdown(
+                f'<div class="tool-card">'
+                f'<div class="tool-layer">{item["Layer"]}</div>'
+                f'<div class="tool-name">{item["Tool"]}</div>'
+                f'<div class="tool-role">{item["Role"]}</div>'
+                f'</div>',
+                unsafe_allow_html=True,
+            )
+
+        # Visual Row 1: Outcomes by Species + Species x Gene Heatmap
+        v1, v2 = st.columns([1.05, 1.15])
+        with v1:
+            st.plotly_chart(gnoto_dashboard.build_outcomes_by_species_fig(sp_df), use_container_width=True)
+        with v2:
+            if not gm_df.empty:
+                st.plotly_chart(
+                    gnoto_dashboard.build_conservation_heatmap_fig(gm_df, show_post_rescue=show_post_rescue_hm),
+                    use_container_width=True,
+                )
+
+        # Visual Row 2: Mechanism Donut + Phase 2 Synthetic Controls Live Link
+        v3, v4 = st.columns([1.0, 1.15])
+        with v3:
+            st.plotly_chart(gnoto_dashboard.build_mechanism_donut_fig(kpis), use_container_width=True)
+        with v4:
+            ctrl_df_dash = st.session_state.get("controls_df")
+            ctrl_sc = gnoto_controls.compute_control_scorecard(ctrl_df_dash) if (ctrl_df_dash is not None and not ctrl_df_dash.empty) else None
+            if ctrl_sc and ctrl_sc["n_cases"] > 0:
+                st.plotly_chart(gnoto_dashboard.build_confusion_matrix_fig(ctrl_sc["confusion_matrix"]), use_container_width=True)
+                st.caption(
+                    f"Phase 2 Controls ({ctrl_sc['n_cases']} cases): Rescue Sensitivity {ctrl_sc['rescue_sensitivity_pct']}% | "
+                    f"Rescue Specificity {ctrl_sc['rescue_specificity_pct']}% | Exact Accuracy {ctrl_sc['exact_accuracy_pct']}%"
+                )
+            else:
+                st.markdown("##### PHASE 2 THRESHOLD VALIDATION STATUS")
+                st.warning(
+                    "No Phase 2 synthetic control dataset is loaded in this session yet. "
+                    "Open **Tab 06 (SYNTHETIC CONTROLS)** to run a live perturbation test or upload your 300-case `phase2_predictions.csv` — "
+                    "the confusion matrix and sensitivity/specificity scorecard will appear right here automatically."
+                )
+                st.markdown(
+                    "- **Thresholds Audited:** `>=70%` identity, `>=85%` best-HSP coverage, `<=75 bp` contig-edge limit, `E <= 1e-3` (short ORF / divergent)\n"
+                    "- **Perturbations Tested:** Intact, Clean Deletion, 30%/60% Truncation, Contig-Edge Break, 1 bp Frameshift, Divergent Paralog"
+                )
+
+        # Full Species Breakdown Table + Exports
+        st.markdown("##### PER-SPECIES AUDIT & RESCUE TABLE")
+        st.dataframe(sp_df, use_container_width=True, hide_index=True)
+
+        ex1, ex2 = st.columns(2)
+        summary_md_txt = gnoto_dashboard.build_research_summary_markdown(
+            sp_df, board_bundle["source_label"], control_scorecard=ctrl_sc
+        )
+        ex1.download_button(
+            "DOWNLOAD RESEARCH SUMMARY BOARD (.MD)",
+            data=summary_md_txt.encode("utf-8"),
+            file_name=f"Gnoto_Research_Summary_{datetime.date.today()}.md",
+            mime="text/markdown",
+            use_container_width=True,
+        )
+        sheet1_csv_txt = gnoto_dashboard.export_sheet1_species_log_csv(sp_df, run_date=str(datetime.date.today()))
+        ex2.download_button(
+            "DOWNLOAD SHEET 1 — SPECIES RUN LOG (.CSV)",
+            data=sheet1_csv_txt.encode("utf-8"),
+            file_name=f"Sheet1_Species_Run_Log_{datetime.date.today()}.csv",
+            mime="text/csv",
+            use_container_width=True,
+        )
+
+
 st.markdown(
     f'<div style="text-align:center; color:#475569; font-family:\'Chakra Petch\',sans-serif; font-size:0.76rem; letter-spacing:0.6px; margin-top:26px; text-transform:uppercase;">'
-    f'Gnoto {be.GNOTO_VERSION} &bull; Multi-Organism Edition &bull; NCBI Datasets v2 &bull; Entrez GenBank &bull; BacDive v2 &bull; KEGG REST &bull; Primer3'
+    f'Gnoto {be.GNOTO_VERSION} &bull; Multi-Organism Edition &bull; NCBI Datasets v2 &bull; Entrez GenBank &bull; BacDive v2 &bull; KEGG REST &bull; Primer3 &bull; Synthetic Controls'
     f'</div>',
     unsafe_allow_html=True,
 )
