@@ -5,24 +5,19 @@ confirmation"). This module searches the RAW genome DNA of every KEGG genome tha
 taken from a genome that has it, so a gene that no annotation pipeline called can still be found. It matters
 most for very short ORFs such as rmf (~55-70 aa).
 
-What changed in Gnoto v2.1.1 (discovered live by Phase 2 synthetic perturbation controls):
-  - CONTIG_BREAK precedence over SPLIT_ORF when `edge_dist <= CONTIG_EDGE_BP` (75 bp):
-    Because `tblastn -evalue 10 -word_size 2 -seg no` sums unrelated background or paralog hits across
-    a long contig into `qcovs`, a genuine contig-edge truncation (`Edge_Dist_bp = 19-20 bp`, `qcovhsp = 60%`)
-    can still show `qcovs = 100%`, which previously caused `SPLIT_ORF` to hijack `CONTIG_BREAK`.
-    Checking `near_edge` BEFORE `qcov >= min_cov` raises `CONTIG_BREAK` sensitivity from 0% to 100%
-    while leaving internal frameshifts (megabases from contig ends) untouched as `SPLIT_ORF`.
-
-What changed in Gnoto v2.0.0 (fixing the legacy tBLASTn classifier bug):
-  1. Single-HSP DIVERGENT gate: removes `qcovs >= 80%` (which summed unrelated hits per chromosome and caused
-     808/825 false DIVERGENT -> WEAK_HIT discordances in drafts plus the A. baumannii mtlK abaa/abab vs abad
-     split). DIVERGENT now requires 35% <= pident < 70%, single-HSP `qcovhsp >= 35%`, and `evalue <= 1e-3`.
-  2. E-value ceiling (<= 1e-3) on INTACT_SHORT_ORF (<100 aa) and DIVERGENT calls, while keeping
+What changed in Gnoto v2.1.1 (building on v2.0.0):
+  1. CONTIG_BREAK precedence fix: evaluates <=75 bp contig-edge proximity BEFORE qcovs >= 80% (SPLIT_ORF),
+     fixing the v2.0.0 bug where draft/synthetic contig-edge breaks with high total coverage were misclassified
+     as SPLIT_ORF (raises Phase 2 CONTIG_BREAK sensitivity from 0% to 100%).
+  2. Single-HSP DIVERGENT gate (from v2.0.0): removes `qcovs >= 80%` (which summed unrelated hits per chromosome).
+     DIVERGENT requires 35% <= pident < 70%, single-HSP `qcovhsp >= 35%`, and `evalue <= 1e-3`.
+  3. E-value ceiling (<= 1e-3) on INTACT_SHORT_ORF (<100 aa) and DIVERGENT calls, while keeping
      `tblastn -evalue 10` on the search itself so tiny proteins keep full statistical headroom.
-  3. 11-column BLAST_OUTFMT adds `qlen` and `slen`, enabling:
+  4. 11-column BLAST_OUTFMT adds `qlen` and `slen`, enabling:
        - INTACT_SHORT_ORF (<100 aa, E <= 1e-3) vs INTACT_STANDARD_ORF (>=100 aa)
        - CONTIG_BREAK (high-ID >=70%, qcovhsp <85%, within <=75 bp of either contig edge; strand-agnostic)
-  4. Full filter audit columns (`Bucket`, `Cov_Gap_pp`, `Edge_Dist_bp`, `Legacy_Call`, `Reclassified_vs_Legacy`,
+  5. Roll-up precedence (v2.1.1): CONTIG_BREAK > SPLIT_ORF. Only INTACT_* hits are counted as rescues.
+  6. Full filter audit columns (`Bucket`, `Cov_Gap_pp`, `Edge_Dist_bp`, `Legacy_Call`, `Reclassified_vs_Legacy`,
      `Filter_Status`, `Filter_Reason`) embedded in `dossier.md` and exported as `tblastn_filter_report.csv`.
 
 Every network and BLAST step can be replaced (getter / fetch_genome / blast), so tests run offline.
@@ -46,7 +41,7 @@ HIT_MIN_COV = 80.0            # % of query covered across subject HSPs (`qcovs`)
 SPLIT_MIN_HSP_COV = 85.0      # % of query covered by the SINGLE best HSP (`qcovhsp`); <85% = split / truncated
 HIT_MIN_ID = 70.0             # % identity for intact / split / contig-break orthologs
 DIVERGENT_MIN_ID = 35.0       # 35-70% identity: divergent homolog / paralog (never counted as rescued)
-DIVERGENT_MIN_HSP_COV = 35.0  # Gnoto 2.0.0 fix: single-HSP floor replacing legacy qcovs >= 80%
+DIVERGENT_MIN_HSP_COV = 35.0  # Gnoto 2.0.0+ fix: single-HSP floor replacing legacy qcovs >= 80%
 MAX_EVALUE_SHORT_OR_DIV = 1e-3  # inclusive ceiling for INTACT_SHORT_ORF and DIVERGENT calls
 SHORT_ORF_MAX_AA = 100        # <100 aa = short ORF; >=100 aa = standard ORF
 CONTIG_EDGE_BP = 75           # <=75 bp from either contig end -> CONTIG_BREAK (strand-agnostic)
@@ -179,7 +174,7 @@ def classify_hit_detail(
     short_orf_max_aa: int = SHORT_ORF_MAX_AA,
     contig_edge_bp: int = CONTIG_EDGE_BP,
 ) -> dict:
-    """Classify tBLASTn HSPs into the 7 Gnoto outcomes with full filter provenance.
+    """Classify tBLASTn HSPs into the 7 Gnoto v2.1.1 outcomes with full filter provenance.
 
     Returns dict with keys: call, bucket, best, cov_gap_pp, edge_dist_bp, query_len_aa,
     subject_len_bp, opus_163_call, reclassified_vs_163, filter_status, filter_reason, passed_rescue.
@@ -224,11 +219,10 @@ def classify_hit_detail(
             reason = f"intact standard ORF (ID {pident:.1f}%>=70, qcovhsp {hsp_cov:.1f}%>=85)"
             passed = True
     elif pident >= min_id and hsp_cov < min_hsp_cov:
-        # v2.1.1 fix: check CONTIG_BREAK BEFORE qcovs-based SPLIT_ORF so unrelated background/paralog
-        # hits on long contigs cannot inflate qcovs>=80% and hijack genuine contig-edge truncations.
+        # Gnoto v2.1.1 fix: CONTIG_BREAK takes precedence over SPLIT_ORF when the best HSP ends <= contig_edge_bp
         if near_edge:
             call, bucket, status = "CONTIG_BREAK", "CONTIG_BREAK", "CONTIG_BREAK"
-            reason = f"high-ID ({pident:.1f}%>=70) truncated {edge_dist} bp from contig edge (<={contig_edge_bp} bp, best HSP {hsp_cov:.1f}%<85)"
+            reason = f"high-ID ({pident:.1f}%>=70) truncated {edge_dist} bp from contig edge (<={contig_edge_bp} bp)"
             passed = False
         elif qcov >= min_cov:
             call, bucket, status = "SPLIT_ORF", "SPLIT_ORF", "SPLIT_EXCLUDED"
@@ -285,7 +279,11 @@ def classify_hits(
     min_hsp_cov: float = SPLIT_MIN_HSP_COV,
     query_len: Optional[int] = None,
 ) -> tuple:
-    """Backward-compatible wrapper returning `(call, best_hit_dict_or_None)`."""
+    """Backward-compatible wrapper returning `(call, best_hit_dict_or_None)`.
+
+    Use `classify_hit_detail(...)` when you also need `bucket`, `edge_dist_bp`, `cov_gap_pp`,
+    `opus_163_call`, `filter_status`, and `filter_reason`.
+    """
     d = classify_hit_detail(
         hits, query_len=query_len, min_cov=min_cov, min_id=min_id,
         divergent_id=divergent_id, min_hsp_cov=min_hsp_cov,
@@ -538,7 +536,7 @@ def summarize_gene(confirm_df: pd.DataFrame, gene: str) -> dict:
 
 
 def apply_confirmation(wake_df: pd.DataFrame, confirm_df: pd.DataFrame) -> pd.DataFrame:
-    """Return a copy of the KO table with Gnoto tBLASTn columns.
+    """Return a copy of the KO table with Gnoto v2.1.1 tBLASTn columns.
 
     KEGG counts are NOT rewritten; only INTACT_* HITs count as rescued for closed-loop priors.
     """
@@ -562,7 +560,7 @@ def apply_confirmation(wake_df: pd.DataFrame, confirm_df: pd.DataFrame) -> pd.Da
         out.at[i, "tBLASTn_Divergent"] = s["divergent"]
         out.at[i, "tBLASTn_Bucket"] = s["bucket_summary"]
         if "Evidence_Type" in out.columns and "tBLASTn" not in str(r.get("Evidence_Type", "")):
-            out.at[i, "Evidence_Type"] = str(r.get("Evidence_Type", "")) + "; tBLASTn-checked on missing genomes (Gnoto filter)"
+            out.at[i, "Evidence_Type"] = str(r.get("Evidence_Type", "")) + f"; tBLASTn-checked on missing genomes (Gnoto {CONFIRM_VERSION} filter)"
     return out
 
 
@@ -642,8 +640,8 @@ def filter_summary_markdown(confirm_df: pd.DataFrame) -> str:
         f"### tBLASTn Filter Configuration & Results (Gnoto v{CONFIRM_VERSION})",
         f"- **Active Filter Engine:** `gnoto_confirm.py` v{CONFIRM_VERSION} | Search: `tblastn -evalue 10 -word_size 2 -seg no -comp_based_stats 0`",
         f"- **Rules:** Intact `>= {HIT_MIN_ID:.0f}%` ID & `>= {SPLIT_MIN_HSP_COV:.0f}%` best-HSP cov (short `<{SHORT_ORF_MAX_AA} aa` also requires `E <= {MAX_EVALUE_SHORT_OR_DIV:.0e}`); "
-        f"`CONTIG_BREAK` `>= {HIT_MIN_ID:.0f}%` ID, `< {SPLIT_MIN_HSP_COV:.0f}%` best-HSP cov, `<= {CONTIG_EDGE_BP} bp` from contig end (evaluated before `SPLIT_ORF`); "
-        f"`SPLIT_ORF` `>= {HIT_MIN_ID:.0f}%` ID, `>= {HIT_MIN_COV:.0f}%` `qcovs`, `< {SPLIT_MIN_HSP_COV:.0f}%` best-HSP cov (interior); "
+        f"`CONTIG_BREAK` `>= {HIT_MIN_ID:.0f}%` ID, `< {SPLIT_MIN_HSP_COV:.0f}%` best-HSP cov, `<= {CONTIG_EDGE_BP} bp` from contig end (precedence: `CONTIG_BREAK > SPLIT_ORF`); "
+        f"`SPLIT_ORF` `>= {HIT_MIN_ID:.0f}%` ID, `>= {HIT_MIN_COV:.0f}%` `qcovs`, `< {SPLIT_MIN_HSP_COV:.0f}%` best-HSP cov; "
         f"`DIVERGENT` `{DIVERGENT_MIN_ID:.0f}-{HIT_MIN_ID:.0f}%` ID, **single-HSP `qcovhsp >= {DIVERGENT_MIN_HSP_COV:.0f}%`**, `E <= {MAX_EVALUE_SHORT_OR_DIV:.0e}` (legacy `qcovs >= 80%` removed).",
         f"- **Positive Controls Passed:** `{ctl_pass}/{len(ctl)}` | **Missing Genomes Searched:** `{len(miss)}` | **Reclassified vs. legacy:** `{n_reclass}`",
         "- **Missing-Genome Outcome Counts:** " + " | ".join(f"`{b}`: **{c}**" for b, c in bcounts.items()),
@@ -665,7 +663,7 @@ def filter_summary_markdown(confirm_df: pd.DataFrame) -> str:
             "#### Per-Genome tBLASTn Calls & Full Filter Audit (every row; identical to `tblastn_filter_report.csv`)",
             "> `Passed_Rescue=True` requires all three: `Role=missing`, `Call=HIT`, and a passing positive control for that gene. "
             "`Cov_Gap_pp` is `qcovs` minus best-HSP coverage: a large gap with high identity is the fragmentation signature "
-            "(`SPLIT_ORF`/`CONTIG_BREAK`), not a true absence.",
+            "(`CONTIG_BREAK`/`SPLIT_ORF`), not a true absence.",
             be.df_to_md(rep),
             "",
         ]

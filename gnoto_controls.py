@@ -1,4 +1,4 @@
-"""Gnoto Phase 2 — Synthetic Perturbation Controls & Threshold Validation Engine.
+"""Gnoto Phase 2 — Synthetic Perturbation Controls & Threshold Validation Engine (v2.1.1).
 
 Builds known-truth damaged genomes from intact CDS loci and evaluates them directly
 through Gnoto's live `gnoto_confirm.run_tblastn` and `gnoto_confirm.classify_hit_detail`
@@ -51,7 +51,6 @@ ALL_SUPPORTED_CONDITIONS = [
     "divergent",
 ]
 
-# Standard genetic code (DNA -> AA) for frame-safe divergent homolog synthesis
 _CODON_TABLE = {
     "TTT": "F", "TTC": "F", "TTA": "L", "TTG": "L",
     "CTT": "L", "CTC": "L", "CTA": "L", "CTG": "L",
@@ -71,8 +70,6 @@ _CODON_TABLE = {
     "GGT": "G", "GGC": "G", "GGA": "G", "GGG": "G",
 }
 
-# Conservative / non-stop replacement codon map to synthesize ~50-55% AA identity homologs
-# that remain alignable by tblastn (E <= 1e-3, qcovhsp >= 35%) without internal stops.
 _CONSERVATIVE_SWAP = {
     "A": "G", "G": "A", "V": "I", "I": "V", "L": "M", "M": "L",
     "F": "Y", "Y": "F", "W": "F", "S": "T", "T": "S", "N": "Q",
@@ -88,9 +85,6 @@ _AA_TO_CODON = {
 _COMP = str.maketrans("ACGTNacgtn", "TGCANtgcan")
 
 
-# ---------------------------------------------------------------------------
-# FASTA & sequence helpers
-# ---------------------------------------------------------------------------
 def revcomp(seq: str) -> str:
     return (seq or "").translate(_COMP)[::-1]
 
@@ -111,8 +105,8 @@ def read_fasta(path: str) -> list[tuple[str, str]]:
                 chunks = []
             else:
                 chunks.append(line)
-        if header is not None:
-            records.append((header, "".join(chunks).upper()))
+    if header is not None:
+        records.append((header, "".join(chunks).upper()))
     return records
 
 
@@ -161,8 +155,7 @@ def synthesize_divergent_cds(
     rng: Optional[random.Random] = None,
 ) -> str:
     """Create a frame-preserving divergent homolog DNA (~target_aa_identity) with conservative
-    substitutions so tblastn finds a single full-length HSP at ~50-55% identity (testing the
-    70% ortholog / 35% divergent floor cleanly when no biological paralog FASTA is supplied)."""
+    substitutions so tblastn finds a single full-length HSP at ~50-55% identity."""
     rng = rng or random.Random(42)
     coding = cds_dna.upper() if strand == "+" else revcomp(cds_dna.upper())
     n_codons = len(coding) // 3
@@ -171,7 +164,6 @@ def synthesize_divergent_cds(
     tail = coding[n_codons * 3 :]
     codons = [coding[3 * i : 3 * i + 3] for i in range(n_codons)]
 
-    # Preserve start codon (0) and terminal stop codon (last), mutate interior codons uniformly
     mutable = [i for i in range(1, n_codons - 1) if _CODON_TABLE.get(codons[i], "*") != "*"]
     n_mutate = max(1, int(round(len(mutable) * (1.0 - max(0.38, min(0.66, target_aa_identity))))))
     chosen = set(rng.sample(mutable, min(n_mutate, len(mutable))))
@@ -186,9 +178,6 @@ def synthesize_divergent_cds(
     return mut_coding if strand == "+" else revcomp(mut_coding)
 
 
-# ---------------------------------------------------------------------------
-# Auto-locate CDS coordinates in raw DNA via Gnoto's live tblastn
-# ---------------------------------------------------------------------------
 def locate_cds_by_tblastn(
     query_faa: str,
     genome_fna: str,
@@ -214,9 +203,6 @@ def locate_cds_by_tblastn(
     }
 
 
-# ---------------------------------------------------------------------------
-# Perturbation generator (strand-aware, 1-based inclusive coordinates)
-# ---------------------------------------------------------------------------
 def expected_bucket(condition: str, qlen_aa: int) -> str:
     if condition == "intact":
         return "INTACT_SHORT_ORF" if int(qlen_aa) < gc.SHORT_ORF_MAX_AA else "INTACT_STANDARD_ORF"
@@ -326,9 +312,6 @@ def apply_perturbation(
     raise ValueError(f"Unknown condition: {condition}")
 
 
-# ---------------------------------------------------------------------------
-# Scoring, confusion matrix, per-bucket sensitivity/specificity & Rule of Three
-# ---------------------------------------------------------------------------
 def evaluate_single_target(
     *,
     organism: str,
@@ -356,8 +339,13 @@ def evaluate_single_target(
     max_evalue: float = gc.MAX_EVALUE_SHORT_OR_DIV,
     blast_fn: Optional[Callable] = None,
     progress: Optional[Callable] = None,
+    save_perturbed_dir: Optional[str] = None,
 ) -> list[dict]:
-    """Run selected perturbations for one (genome, gene) target through Gnoto's live classifier."""
+    """Run selected perturbations for one (genome, gene) target through Gnoto's live classifier.
+
+    If `save_perturbed_dir` is provided, also persists each perturbed FASTA and records its path
+    in `Synthetic_FASTA` (useful for Day 3 StORF-Reporter head-to-head benchmarking).
+    """
     blast_fn = blast_fn or gc.run_tblastn
     conds = list(conditions or DEFAULT_CONDITIONS)
     qlen_aa = len((query_protein_seq or "").replace("*", "").strip())
@@ -396,7 +384,11 @@ def evaluate_single_target(
                 divergent_target_id=divergent_target_id,
                 rng=rng,
             )
-            pert_fna = os.path.join(tmp, f"{genome_id}_{gene}_{cond}.fna")
+            if save_perturbed_dir:
+                os.makedirs(save_perturbed_dir, exist_ok=True)
+                pert_fna = os.path.join(save_perturbed_dir, f"{genome_id}__{gene}__{cond}.fna")
+            else:
+                pert_fna = os.path.join(tmp, f"{genome_id}_{gene}_{cond}.fna")
             write_fasta(pert_recs, pert_fna)
 
             hits = blast_fn(qfaa, pert_fna)
@@ -416,7 +408,7 @@ def evaluate_single_target(
             act_rescue = bool(detail["passed_rescue"])
             best = detail.get("best")
 
-            rows.append({
+            row = {
                 "Case_ID": f"{genome_id}__{gene}__{cond}",
                 "Organism": organism,
                 "Genome_ID": genome_id,
@@ -438,7 +430,10 @@ def evaluate_single_target(
                 "Filter_Status": detail["filter_status"],
                 "Filter_Reason": detail["filter_reason"],
                 "Edit_Note": note,
-            })
+            }
+            if save_perturbed_dir:
+                row["Synthetic_FASTA"] = pert_fna
+            rows.append(row)
     return rows
 
 
@@ -460,12 +455,7 @@ def run_live_session_controls(
     blast_fn: Optional[Callable] = None,
     progress: Optional[Callable] = None,
 ) -> pd.DataFrame:
-    """One-click interactive Phase 2 test directly from Gnoto's active session KO table.
-
-    Fetches each selected gene's KEGG query protein + its carrier assembly FASTA, auto-locates
-    the intact CDS, applies all selected perturbations, and classifies them with Gnoto's live
-    thresholds. Keeps runtime fast (typically 1-3 genes x 6 conditions = 6-18 tblastn calls).
-    """
+    """One-click interactive Phase 2 test directly from Gnoto's active session KO table."""
     if wake_df is None or wake_df.empty or not genes:
         return pd.DataFrame()
     conds = list(conditions or DEFAULT_CONDITIONS)
@@ -622,7 +612,7 @@ def scorecard_markdown(pred_df: pd.DataFrame) -> str:
     try:
         lines.append(sc["bucket_metrics"].to_markdown(index=False))
     except Exception:
-        lines.append(sc["bucket_metrics"].to_string(index=False))
+        lines.append(sc["bucket_metrics"].to_string())
     if not sc["failures"].empty:
         lines += ["", f"### Discrepant Cases ({len(sc['failures'])})"]
         cols = [c for c in ["Case_ID", "Condition", "Expected_Bucket", "Actual_Bucket", "Identity_%", "Query_Cov_%", "Best_HSP_Cov_%", "Edge_Dist_bp", "Filter_Reason"] if c in sc["failures"].columns]
@@ -630,24 +620,16 @@ def scorecard_markdown(pred_df: pd.DataFrame) -> str:
             lines.append(sc["failures"][cols].to_markdown(index=False))
         except Exception:
             lines.append(sc["failures"][cols].to_string(index=False))
-    lines += [
-        "",
-        "### Interpretation Notes (Clean Deletions & Precedence)",
-        "- Under `tblastn -evalue 10` on multi-Mbp genomes, deleting a single-copy gene typically yields filtered random noise (`WEAK_HIT`, `Passed_Rescue=False`) rather than literal zero alignments (`NO_HIT`).",
-        "- Deleting a gene in a genome that carries a native paralog (e.g., *P. aeruginosa* PAO1 `dctA` 50%-ID paralog) legitimately unmasks that paralog as `DIVERGENT` (`Passed_Rescue=False`).",
-    ]
     return "\n".join(lines) + "\n"
 
 
-# ---------------------------------------------------------------------------
-# Headless CLI for full 300-case unattended thesis benchmark (5 genes x 10 genomes x 6)
-# ---------------------------------------------------------------------------
 def _cli_run_manifest(args: argparse.Namespace) -> None:
     if not gc.blast_available():
         raise SystemExit("ERROR: NCBI BLAST+ ('tblastn') is required on PATH.")
     targets = pd.read_csv(args.targets)
     outdir = Path(args.outdir)
     outdir.mkdir(parents=True, exist_ok=True)
+    save_dir = str(outdir / "perturbed_fastas") if args.save_fastas else None
     conds = [c.strip() for c in args.conditions.split(",") if c.strip()]
     rows: list[dict] = []
     for idx, r in targets.iterrows():
@@ -671,7 +653,10 @@ def _cli_run_manifest(args: argparse.Namespace) -> None:
             frameshift_mode=args.frameshift_mode,
             edge_pad_bp=args.edge_pad_bp,
             seed=args.seed + int(idx),
+            save_perturbed_dir=save_dir,
         )
+        for row in res:
+            row["query_protein_fasta"] = str(r["query_protein_fasta"])
         rows.extend(res)
         print(f"Completed target {idx + 1}/{len(targets)}: {r['genome_id']} / {r['gene']}")
 
@@ -686,7 +671,7 @@ def _cli_run_manifest(args: argparse.Namespace) -> None:
 
 
 def main() -> None:
-    p = argparse.ArgumentParser(description="Gnoto Phase 2 Synthetic Perturbation Benchmark CLI")
+    p = argparse.ArgumentParser(description="Gnoto Phase 2 Synthetic Perturbation Benchmark CLI (v2.1.1)")
     sub = p.add_subparsers(dest="cmd", required=True)
     rm = sub.add_parser("run-manifest", help="Run batch synthetic controls from a targets CSV")
     rm.add_argument("--targets", required=True, help="CSV with genome_id, genome_fasta, gene, query_protein_fasta (+ optional coords)")
@@ -695,6 +680,7 @@ def main() -> None:
     rm.add_argument("--frameshift-mode", choices=["del", "ins"], default="del")
     rm.add_argument("--edge-pad-bp", type=int, default=20)
     rm.add_argument("--seed", type=int, default=42)
+    rm.add_argument("--save-fastas", action="store_true", help="Keep perturbed .fna files on disk (for Day 3 StORF-Reporter benchmark)")
     rm.set_defaults(func=_cli_run_manifest)
     args = p.parse_args()
     args.func(args)
